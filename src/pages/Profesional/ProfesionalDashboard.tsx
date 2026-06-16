@@ -141,7 +141,7 @@ const fechaCortaDe = (t: { iniciaEn: string }) =>
     year: 'numeric',
   }).replace('.', '')
 
-const fechaDiaSeleccionado = (fechaIso: string) => fechaIso.split('-').reverse().join('-')
+const fechaDiaSeleccionado = (fechaIso: string) => fechaIso.split('-').reverse().join('/')
 
 const slotReservable = (slot: Slot) =>
   slot.disponible && new Date(slot.iniciaEn).getTime() > Date.now()
@@ -1071,20 +1071,14 @@ export default function ProfesionalDashboard() {
               <div className="mt-5 grid gap-4">
                 {turnosProximos.map((t) => (
                   <article key={t.id} className="rounded-2xl border border-borde bg-fondo p-5 shadow-sm">
-                    <div className="flex items-start justify-between gap-4">
-                      <div>
-                        <span className="text-[11px] font-bold uppercase text-texto-suave">Fecha y hora</span>
-                        <p className="mt-1 text-sm font-semibold text-texto-principal">{fechaCortaDe(t)} - {horaDe(t)}</p>
-                      </div>
-                      <span className={`inline-flex rounded-lg border px-3 py-1 text-sm font-bold ${estadoClass[t.estado]}`}>{estadoLabel[t.estado]}</span>
-                    </div>
-                    <div className="mt-5 grid gap-5">
+                    <p className="text-sm font-black text-texto-principal">{fechaCortaDe(t)} - {horaDe(t)}</p>
+                    <div className="mt-5 grid gap-5 sm:grid-cols-2">
                       <div>
                         <span className="text-[11px] font-bold uppercase text-texto-suave">Cliente</span>
                         <p className="mt-1 text-sm font-semibold text-texto-principal">{t.clienteNombre}</p>
                       </div>
                       <div>
-                        <span className="text-[11px] font-bold uppercase text-texto-suave">Motivo</span>
+                        <span className="text-[11px] font-bold uppercase text-texto-suave">Servicio</span>
                         <p className="mt-1 text-sm font-semibold text-texto-principal">{t.notas || 'Sin notas'}</p>
                       </div>
                     </div>
@@ -1193,21 +1187,18 @@ export default function ProfesionalDashboard() {
                   <div className="mt-5 space-y-3">
                     {turnosFechaSeleccionada.length > 0 ? turnosFechaSeleccionada.map((t) => (
                       <article key={t.id} className="rounded-2xl border border-borde bg-white p-5 shadow-sm">
-                        <div className="flex items-start justify-between gap-4">
-                          <div>
-                            <p className="text-xs font-bold uppercase text-texto-suave">Fecha y hora</p>
-                            <p className="mt-1 font-black text-texto-principal">{fechaCortaDe(t)} - {horaDe(t)}</p>
-                          </div>
-                          <span className={`shrink-0 rounded-lg border px-3 py-1 text-sm font-bold ${estadoClass[t.estado]}`}>{estadoLabel[t.estado]}</span>
-                        </div>
-                        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                        <div className="grid gap-4 sm:grid-cols-3">
                           <div>
                             <p className="text-xs font-bold uppercase text-texto-suave">Cliente</p>
                             <p className="mt-1 font-bold text-texto-principal">{t.clienteNombre}</p>
                           </div>
                           <div>
-                            <p className="text-xs font-bold uppercase text-texto-suave">Motivo</p>
+                            <p className="text-xs font-bold uppercase text-texto-suave">Servicio</p>
                             <p className="mt-1 font-bold text-texto-principal">{t.notas || 'Sin notas'}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs font-bold uppercase text-texto-suave">Horario</p>
+                            <p className="mt-1 font-bold text-texto-principal">{horaDe(t)}</p>
                           </div>
                         </div>
                       </article>
@@ -1564,7 +1555,7 @@ export default function ProfesionalDashboard() {
                     <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                       <div>
                         <p className="text-xs font-bold uppercase text-texto-secundario">Fecha</p>
-                        <p className="mt-1 text-sm font-semibold text-texto-principal">{fechaIsoDe(t)}</p>
+                        <p className="mt-1 text-sm font-semibold text-texto-principal">{fechaDiaSeleccionado(fechaIsoDe(t))}</p>
                       </div>
                       <div>
                         <p className="text-xs font-bold uppercase text-texto-secundario">Horario</p>
@@ -1656,7 +1647,7 @@ export default function ProfesionalDashboard() {
                             <div className="grid gap-3 sm:grid-cols-2">
                               <div>
                                 <p className="text-xs font-bold uppercase text-texto-secundario">Fecha</p>
-                                <p className="mt-1 text-sm font-semibold text-texto-principal">{fechaIsoDe(proximoTurno)}</p>
+                                <p className="mt-1 text-sm font-semibold text-texto-principal">{fechaDiaSeleccionado(fechaIsoDe(proximoTurno))}</p>
                               </div>
                               <div>
                                 <p className="text-xs font-bold uppercase text-texto-secundario">Horario</p>
@@ -1676,7 +1667,7 @@ export default function ProfesionalDashboard() {
                               <div className="grid gap-3 sm:grid-cols-2">
                                 <div>
                                   <p className="text-xs font-bold uppercase text-texto-secundario">Fecha</p>
-                                  <p className="mt-1 font-semibold text-texto-principal">{fechaIsoDe(t)}</p>
+                                  <p className="mt-1 font-semibold text-texto-principal">{fechaDiaSeleccionado(fechaIsoDe(t))}</p>
                                 </div>
                                 <div>
                                   <p className="text-xs font-bold uppercase text-texto-secundario">Horario</p>
