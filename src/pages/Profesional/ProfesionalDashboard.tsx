@@ -1996,10 +1996,12 @@ export default function ProfesionalDashboard() {
         {seccionActual === 'pagos' && (
           <section className="rounded-lg border border-borde-suave bg-white p-6 shadow-sm xl:p-7">
             <h2 className="text-2xl font-black text-texto-principal">Pagos</h2>
-            <p className="mt-1 text-sm text-texto-secundario">
-              Agendify tiene comisiones bajas para que tu negocio crezca más: retiene{' '}
-              <span className="font-black text-emerald-600">5 %</span> solamente sobre los pagos online realizados por clientes.
-            </p>
+            <div className="mt-1 flex flex-col gap-1 text-sm text-texto-secundario sm:flex-row sm:items-center sm:justify-between">
+              <p>Agendify tiene comisiones bajas para que tu negocio crezca más.</p>
+              <p className="whitespace-nowrap">
+                Comisión: <span className="text-emerald-600">5%</span>
+              </p>
+            </div>
             <div className="mt-5 grid gap-3 md:hidden">
               {pagosTabla.map((p) => (
                 <article key={p.id} className="rounded-lg border border-borde bg-fondo p-4">
