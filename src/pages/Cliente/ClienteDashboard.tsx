@@ -1058,7 +1058,7 @@ export default function ClienteDashboard() {
                     <option value="CANCELADO">Cancelado</option>
                   </Select>
                 </div>
-                <BotonSecundario type="button" className="self-end" onClick={() => setFiltrosHistorial({ profesional: 'Todos', fecha: '', estado: 'Todos' })}>
+                <BotonSecundario type="button" className="h-[52px] w-fit self-end justify-self-start whitespace-nowrap px-8" onClick={() => setFiltrosHistorial({ profesional: 'Todos', fecha: '', estado: 'Todos' })}>
                   Limpiar filtros
                 </BotonSecundario>
               </div>
