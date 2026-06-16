@@ -27,6 +27,11 @@ export type AgendaResumen = {
   activa: boolean
 }
 
+export type ServicioProfesional = {
+  nombre: string
+  precio: number
+}
+
 export type Profesional = {
   id: number
   nombreCompleto: string
@@ -39,11 +44,11 @@ export type Profesional = {
   localidad: string
   direccion: string
   precio: number
-  comisionPendientePorcentaje: number
   cobertura: string
   matriculaNacional: string
   matriculaProvincial: string
   servicios: string[]
+  serviciosConPrecio: ServicioProfesional[]
   agendas: AgendaResumen[]
 }
 
@@ -56,6 +61,7 @@ export type ProfesionalSummary = {
   precio: number
   destacado: boolean
   servicios: string[]
+  serviciosConPrecio: ServicioProfesional[]
 }
 
 export type ProfesionalUpdate = {
@@ -69,6 +75,25 @@ export type ProfesionalUpdate = {
   matriculaNacional: string
   matriculaProvincial: string
   servicios: string[]
+  serviciosConPrecio?: ServicioProfesional[]
+}
+
+export type Resena = {
+  id: string
+  profesionalId: number
+  clienteId: number
+  clienteNombre: string
+  clienteIniciales: string
+  turnoId: string
+  calificacion: number
+  comentario: string
+  creadaEn: string
+}
+
+export type ResenaCreate = {
+  turnoId: string
+  calificacion: number
+  comentario: string
 }
 
 export type Cliente = {
@@ -143,6 +168,7 @@ export type Turno = {
   iniciaEn: string  // ISO datetime
   duracionMinutos: number
   estado: EstadoTurno
+  precio: number
   notas: string
   pago: Pago | null
 }
@@ -157,6 +183,7 @@ export type TurnoCreate = {
   iniciaEn: string
   duracionMinutos: number
   notas?: string
+  precioServicio?: number
   pagarAlReservar?: boolean
   medioPago?: string
 }
@@ -214,6 +241,7 @@ export type RegistroRequest = {
   direccion?: string
   precio?: number
   servicios?: string[]
+  serviciosConPrecio?: ServicioProfesional[]
 }
 
 export type UsuarioUpdate = {
@@ -230,4 +258,9 @@ export type SeleccionRolRequest = {
   direccion?: string
   precio?: number
   servicios?: string[]
+  serviciosConPrecio?: ServicioProfesional[]
+}
+
+export type ActivarRolRequest = {
+  rol: Extract<Rol, 'CLIENTE' | 'ASISTENTE'>
 }

@@ -9,12 +9,14 @@ import { useSesion } from '../../customHooks/useSesion'
 import { useToast } from '../../customHooks/useToast'
 import { Toast } from '../../components/common/toast'
 import type { AuthResponse } from '../../api/types'
+import { resolverRolActivo } from '../../lib/storage/session'
 
 function destinoPorUsuario(auth: AuthResponse) {
   const roles = auth.usuario.roles
   if (auth.usuario.requiereSeleccionRol || roles.includes('SIN_DEFINIR')) return '/seleccionar-rol'
-  if (roles.includes('PROFESIONAL')) return '/profesional'
-  if (roles.includes('ASISTENTE')) return '/asistente'
+  const rolActivo = resolverRolActivo(auth.usuario)
+  if (rolActivo === 'PROFESIONAL') return '/profesional'
+  if (rolActivo === 'ASISTENTE') return '/asistente'
   return '/cliente'
 }
 
@@ -67,12 +69,18 @@ function LoginPanel({ onCrearCuenta }: { onCrearCuenta: () => void }) {
 
       <form onSubmit={enviar} className="mt-8 grid gap-4">
         <input
+          type="email"
+          name="email"
+          autoComplete="email"
+          inputMode="email"
           value={email}
           onChange={(event) => setEmail(event.target.value)}
           placeholder="Correo electrónico"
           className="w-full rounded-[22px] border border-borde bg-white px-5 py-4 text-base font-semibold text-texto-principal outline-none placeholder:text-texto-secundario focus:border-primario focus:ring-2 focus:ring-primario/20"
         />
         <input
+          name="password"
+          autoComplete="current-password"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           placeholder="Contraseña"
@@ -225,8 +233,8 @@ export default function LoginPage() {
             <div className="grid flex-1 items-start gap-8 py-10 xl:grid-cols-[0.75fr_1.25fr]">
               <div className="max-w-lg pt-24 xl:pt-32">
                 <h1 className="max-w-md text-4xl font-bold leading-[1.14] tracking-normal text-white xl:text-5xl">
-                  Organiza tu agenda,
-                  <span className="block text-white/75">no tu caos.</span>
+                  <span className="block text-white">tu AGENDA,</span>
+                  <span className="block text-white">a otro NIVEL</span>
                 </h1>
               </div>
 

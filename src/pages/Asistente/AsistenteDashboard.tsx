@@ -6,7 +6,7 @@ import { useSesion } from '../../customHooks/useSesion'
 import { useToast } from '../../customHooks/useToast'
 import { Toast } from '../../components/common/toast'
 import { extraerError } from '../../api/client'
-import { getAgendasDeProfesional, getSlots } from '../../api/agendas'
+import { agregarConfiguracion, eliminarConfiguracion, getAgendasDeProfesional, getSlots } from '../../api/agendas'
 import {
   aceptarProfesionalAsistente,
   cancelarTurnoAsistente,
@@ -18,17 +18,31 @@ import {
   reservarTurnoAsistente,
 } from '../../api/asistentes'
 import { buscarClientePorEmail, getClientesDeProfesional } from '../../api/clientes'
+import { getProfesional } from '../../api/profesionales'
 import { actualizarUsuario } from '../../api/usuarios'
-import { login as validarLogin } from '../../api/auth'
+import { activarRol, login as validarLogin } from '../../api/auth'
 import type {
   Agenda,
   AsistenteAsignacion,
   Cliente,
+  DiaSemana,
+  Profesional,
+  ServicioProfesional,
   Slot,
   Turno,
 } from '../../api/types'
 
 type SeccionAsistente = 'agenda' | 'turnos' | 'clientes' | 'profesionales' | 'historial' | 'perfil'
+type ConfiguracionAgenda = Agenda['configuraciones'][number]
+type GrupoConfiguracionAgenda = {
+  diaSemana: DiaSemana
+  duracionSlotMinutos: number
+  configuraciones: ConfiguracionAgenda[]
+  horarios: Array<{ horario: string; configuracion: ConfiguracionAgenda }>
+}
+type EliminacionDisponibilidadPendiente =
+  | { tipo: 'grupo'; grupo: GrupoConfiguracionAgenda }
+  | { tipo: 'horario'; configuracion: ConfiguracionAgenda; horario: string }
 const seccionesValidas: SeccionAsistente[] = ['agenda', 'turnos', 'profesionales', 'historial', 'perfil']
 
 const navItems: Array<{ label: string; seccion: SeccionAsistente | 'dashboard' }> = [
@@ -37,7 +51,7 @@ const navItems: Array<{ label: string; seccion: SeccionAsistente | 'dashboard' }
   { label: 'Turnos', seccion: 'turnos' },
   { label: 'Profesionales', seccion: 'profesionales' },
   { label: 'Historial', seccion: 'historial' },
-  { label: 'Perfil', seccion: 'perfil' },
+  { label: 'Mi Perfil', seccion: 'perfil' },
 ]
 const navMobilePrincipal = new Set<SeccionAsistente | 'dashboard'>(['dashboard', 'agenda', 'turnos'])
 const pathDeSeccion = (item: { seccion: SeccionAsistente | 'dashboard' }) =>
@@ -61,9 +75,45 @@ const estadoAsignacionLabel: Record<AsistenteAsignacion['estado'], string> = {
   RECHAZADA: 'Rechazado',
 }
 
+const diasLabels: Record<DiaSemana, string> = {
+  MONDAY: 'Lunes', TUESDAY: 'Martes', WEDNESDAY: 'Miercoles', THURSDAY: 'Jueves',
+  FRIDAY: 'Viernes', SATURDAY: 'Sabado', SUNDAY: 'Domingo',
+}
+const diasOrden = Object.keys(diasLabels) as DiaSemana[]
+
 const fechaIsoDe = (t: { iniciaEn: string }) => t.iniciaEn.slice(0, 10)
 const horaDe     = (t: { iniciaEn: string }) => t.iniciaEn.slice(11, 16)
 const abrirCalendario = (input: HTMLInputElement) => input.showPicker?.()
+const minutosDeHora = (hora: string) => {
+  const [horas, minutos] = hora.slice(0, 5).split(':').map(Number)
+  return horas * 60 + minutos
+}
+const horaDeMinutos = (total: number) =>
+  `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
+const horariosDeConfiguracion = (configuracion: Agenda['configuraciones'][number]) => {
+  const inicio = minutosDeHora(configuracion.inicioSlot)
+  const fin = minutosDeHora(configuracion.finSlot)
+  const horarios: string[] = []
+  for (let minuto = inicio; minuto < fin; minuto += configuracion.duracionSlotMinutos) {
+    horarios.push(horaDeMinutos(minuto))
+  }
+  return horarios
+}
+const formatPrecio = (precio: number) =>
+  `$ ${new Intl.NumberFormat('es-PY', { maximumFractionDigits: 0 }).format(precio)}`
+const serviciosDeProfesional = (perfil: Profesional): ServicioProfesional[] => {
+  if (perfil.serviciosConPrecio.length > 0) {
+    return perfil.serviciosConPrecio.map((servicio) => ({
+      nombre: servicio.nombre,
+      precio: servicio.precio,
+    }))
+  }
+
+  return perfil.servicios.map((nombre) => ({
+    nombre,
+    precio: perfil.precio,
+  }))
+}
 const slotReservable = (slot: Slot) =>
   slot.disponible && new Date(slot.iniciaEn).getTime() > Date.now()
 const turnoAccionable = (turno: Turno) =>
@@ -91,10 +141,12 @@ const fechaCortaDe = (t: { iniciaEn: string }) =>
     year: 'numeric',
   }).replace('.', '')
 
+const fechaDiaSeleccionado = (fechaIso: string) => fechaIso.split('-').reverse().join('/')
+
 export default function AsistenteDashboard() {
   const { seccion } = useParams()
   const navigate = useNavigate()
-  const { usuario, sesion, iniciar, cerrar } = useSesion()
+  const { usuario, sesion, iniciar, cambiarRolActivo, cerrar } = useSesion()
   const { toast, showToast } = useToast()
 
   const seccionActual = seccionesValidas.includes(seccion as SeccionAsistente)
@@ -105,9 +157,18 @@ export default function AsistenteDashboard() {
   const [turnos, setTurnos] = useState<Turno[]>([])
   const [clientes, setClientes] = useState<Cliente[]>([])
   const [agendaPorProfesional, setAgendaPorProfesional] = useState<Record<number, Agenda | null>>({})
+  const [perfilPorProfesional, setPerfilPorProfesional] = useState<Record<number, Profesional>>({})
   const [slotsTurnoNuevo, setSlotsTurnoNuevo] = useState<Slot[]>([])
+  const [slotsTurnoEditar, setSlotsTurnoEditar] = useState<Slot[]>([])
 
   const [filtrosAgenda, setFiltrosAgenda] = useState({ profesionalId: '', clienteEmail: '', fechaDesde: '', fechaHasta: '' })
+  const [disponibilidad, setDisponibilidad] = useState({
+    diaSemana: 'MONDAY' as DiaSemana,
+    inicio: '09:00',
+    fin: '18:00',
+    duracion: '30',
+  })
+  const [eliminacionDisponibilidad, setEliminacionDisponibilidad] = useState<EliminacionDisponibilidadPendiente | null>(null)
   const [turnoNuevo, setTurnoNuevo] = useState({
     profesionalId: '',
     tipoCliente: 'registrado' as 'registrado' | 'externo',
@@ -137,8 +198,11 @@ export default function AsistenteDashboard() {
   const [desvinculandoProfesional, setDesvinculandoProfesional] = useState(false)
   const [busquedaCliente, setBusquedaCliente] = useState('')
   const [filtrosHistorial, setFiltrosHistorial] = useState({ profesionalId: 'Todos', clienteEmail: '', fecha: '', estado: 'Todos' as 'Todos' | Turno['estado'] })
+  const [vistaCalendario, setVistaCalendario] = useState<'dia' | 'semana' | 'mes'>('mes')
   const [fechaCalendario, setFechaCalendario] = useState(() => new Date().toISOString().slice(0, 10))
   const [perfilForm, setPerfilForm] = useState({ nombreCompleto: '', telefono: '', urlAvatar: '' })
+  const [activandoPerfil, setActivandoPerfil] = useState(false)
+  const [mostrandoCambioPerfil, setMostrandoCambioPerfil] = useState(false)
 
   const [menuUsuarioAbierto, setMenuUsuarioAbierto] = useState(false)
   const menuUsuarioRef = useRef<HTMLDivElement>(null)
@@ -181,22 +245,12 @@ export default function AsistenteDashboard() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [usuario?.id])
 
-  useEffect(() => {
-    if (!usuario) return
-
-    const refrescarTurnos = () => {
-      void getTurnosDeAsistente(usuario.id).then(setTurnos).catch(() => undefined)
-    }
-
-    const intervalo = window.setInterval(refrescarTurnos, 1500)
-    return () => window.clearInterval(intervalo)
-  }, [usuario])
-
   // Cuando hay profesionales, cargar clientes y agendas de los asignados
   useEffect(() => {
     if (profesionalesAceptados.length === 0) {
       setClientes([])
       setAgendaPorProfesional({})
+      setPerfilPorProfesional({})
       setFiltrosAgenda((f) => ({ ...f, profesionalId: '' }))
       setTurnoNuevo((n) => ({ ...n, profesionalId: '' }))
       return
@@ -219,6 +273,9 @@ export default function AsistenteDashboard() {
       getAgendasDeProfesional(a.profesionalId)
         .then((ags) => setAgendaPorProfesional((m) => ({ ...m, [a.profesionalId]: ags[0] ?? null })))
         .catch(() => {})
+      getProfesional(a.profesionalId)
+        .then((perfil) => setPerfilPorProfesional((m) => ({ ...m, [a.profesionalId]: perfil })))
+        .catch(() => {})
     })
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profesionalesAceptados])
@@ -227,6 +284,72 @@ export default function AsistenteDashboard() {
     () => slotsTurnoNuevo.filter(slotReservable),
     [slotsTurnoNuevo],
   )
+  const perfilTurnoNuevo = turnoNuevo.profesionalId
+    ? perfilPorProfesional[Number(turnoNuevo.profesionalId)] ?? null
+    : null
+  const serviciosTurnoNuevo = useMemo(
+    () => (perfilTurnoNuevo ? serviciosDeProfesional(perfilTurnoNuevo) : []),
+    [perfilTurnoNuevo],
+  )
+  const servicioTurnoNuevoSeleccionado =
+    serviciosTurnoNuevo.find((servicio) => servicio.nombre === turnoNuevo.notas) ?? null
+  const profesionalAgendaSeleccionadoId = Number(filtrosAgenda.profesionalId)
+  const agendaSeleccionada = Number.isFinite(profesionalAgendaSeleccionadoId)
+    ? agendaPorProfesional[profesionalAgendaSeleccionadoId] ?? null
+    : null
+  const configuracionesPorDia = useMemo(() => {
+    const grupos = diasOrden.reduce((acc, dia) => {
+      acc[dia] = []
+      return acc
+    }, {} as Record<DiaSemana, GrupoConfiguracionAgenda[]>)
+
+    const porDiaYDuracion = new Map<string, GrupoConfiguracionAgenda>()
+
+    agendaSeleccionada?.configuraciones.forEach((configuracion) => {
+      const clave = `${configuracion.diaSemana}-${configuracion.duracionSlotMinutos}`
+      const grupo = porDiaYDuracion.get(clave) ?? {
+        diaSemana: configuracion.diaSemana,
+        duracionSlotMinutos: configuracion.duracionSlotMinutos,
+        configuraciones: [],
+        horarios: [],
+      }
+
+      grupo.configuraciones.push(configuracion)
+      horariosDeConfiguracion(configuracion).forEach((horario) => {
+        if (!grupo.horarios.some((item) => item.horario === horario)) {
+          grupo.horarios.push({ horario, configuracion })
+        }
+      })
+      porDiaYDuracion.set(clave, grupo)
+    })
+
+    porDiaYDuracion.forEach((grupo) => {
+      grupo.configuraciones.sort((a, b) => a.inicioSlot.localeCompare(b.inicioSlot))
+      grupo.horarios.sort((a, b) => a.horario.localeCompare(b.horario))
+      grupos[grupo.diaSemana].push(grupo)
+    })
+
+    diasOrden.forEach((dia) => {
+      grupos[dia].sort((a, b) => a.duracionSlotMinutos - b.duracionSlotMinutos)
+    })
+
+    return grupos
+  }, [agendaSeleccionada?.configuraciones])
+  const turnoSeleccionadoEditar = useMemo(
+    () => turnos.find((t) => t.id === turnoEditarId) ?? null,
+    [turnos, turnoEditarId],
+  )
+  const horariosTurnoEditar = useMemo(() => {
+    const horarios = slotsTurnoEditar.filter(slotReservable).map(horaDe)
+    if (
+      turnoSeleccionadoEditar &&
+      turnoAccionable(turnoSeleccionadoEditar) &&
+      fechaIsoDe(turnoSeleccionadoEditar) === turnoEditar.fecha
+    ) {
+      horarios.push(horaDe(turnoSeleccionadoEditar))
+    }
+    return Array.from(new Set(horarios)).sort((a, b) => a.localeCompare(b))
+  }, [slotsTurnoEditar, turnoSeleccionadoEditar, turnoEditar.fecha])
   const datosClienteTurnoNuevoCompletos = turnoNuevo.tipoCliente === 'externo'
     ? turnoNuevo.clienteExternoNombre.trim().length > 0 &&
       turnoNuevo.clienteExternoTelefono.trim().length > 0 &&
@@ -266,15 +389,64 @@ export default function AsistenteDashboard() {
   }, [turnoNuevo.profesionalId, turnoNuevo.fecha, agendaPorProfesional])
 
   useEffect(() => {
-    const t = turnos.find((x) => x.id === turnoEditarId)
-    if (!t) return
+    const t = turnoSeleccionadoEditar
+    if (!t) {
+      setTurnoEditar({ fecha: '', horario: '', duracion: '45', estado: 'CONFIRMADO', notas: '' })
+      setSlotsTurnoEditar([])
+      return
+    }
     setTurnoEditar({ fecha: fechaIsoDe(t), horario: horaDe(t), duracion: String(t.duracionMinutos), estado: t.estado, notas: t.notas })
-  }, [turnoEditarId, turnos])
+  }, [turnoSeleccionadoEditar])
 
-  const puedeModificarTurno =
+  useEffect(() => {
+    const agenda = turnoSeleccionadoEditar ? agendaPorProfesional[turnoSeleccionadoEditar.profesionalId] : null
+    if (!agenda || !turnoEditarId || !turnoEditar.fecha) {
+      setSlotsTurnoEditar([])
+      return
+    }
+
+    void getSlots(agenda.id, turnoEditar.fecha)
+      .then((slots) => {
+        const disponibles = slots.filter(slotReservable)
+        const horaActual =
+          turnoSeleccionadoEditar &&
+          turnoAccionable(turnoSeleccionadoEditar) &&
+          fechaIsoDe(turnoSeleccionadoEditar) === turnoEditar.fecha
+            ? horaDe(turnoSeleccionadoEditar)
+            : null
+        const horasValidas = new Set([
+          ...disponibles.map(horaDe),
+          ...(horaActual ? [horaActual] : []),
+        ])
+        setSlotsTurnoEditar(slots)
+        setTurnoEditar((actual) => {
+          if (actual.horario && horasValidas.has(actual.horario)) return actual
+          return { ...actual, horario: disponibles[0] ? horaDe(disponibles[0]) : (horaActual ?? '') }
+        })
+      })
+      .catch((e) => {
+        setSlotsTurnoEditar([])
+        setTurnoEditar((actual) => ({ ...actual, horario: '' }))
+        showToast(extraerError(e), 'error')
+      })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turnoEditarId, turnoEditar.fecha, turnoSeleccionadoEditar, agendaPorProfesional])
+
+  const turnoEditarCamposCompletos =
     turnoEditarId.length > 0 &&
     turnoEditar.fecha.length > 0 &&
     turnoEditar.horario.length > 0
+  const turnoEditarTieneCambios = Boolean(turnoSeleccionadoEditar) && (
+    fechaIsoDe(turnoSeleccionadoEditar!) !== turnoEditar.fecha ||
+    horaDe(turnoSeleccionadoEditar!) !== turnoEditar.horario ||
+    (turnoSeleccionadoEditar!.notas ?? '') !== turnoEditar.notas
+  )
+  const puedeModificarTurno = turnoEditarCamposCompletos && turnoEditarTieneCambios
+  const mensajeModificarTurnoInhabilitado = !turnoEditarCamposCompletos
+    ? 'Necesitas completar todos los campos'
+    : !turnoEditarTieneCambios
+      ? 'Necesitas hacer al menos una modificacion'
+      : undefined
 
   useEffect(() => {
     const handleClickAfuera = (e: MouseEvent) => {
@@ -361,10 +533,13 @@ export default function AsistenteDashboard() {
     [turnos, filtrosHistorial],
   )
 
-  const turnosDelDia = useMemo(() => {
-    const hoy = new Date().toISOString().slice(0, 10)
-    return turnos.filter((t) => fechaIsoDe(t) === hoy && t.estado !== 'CANCELADO')
-  }, [turnos])
+  const turnosProximos = useMemo(() =>
+    turnos
+      .filter((t) => t.estado !== 'CANCELADO' && new Date(t.iniciaEn).getTime() > Date.now())
+      .sort(ordenarTurnosAsc)
+      .slice(0, 5),
+    [turnos],
+  )
 
   const turnosPorFecha = useMemo(
     () => turnos.reduce<Record<string, Turno[]>>((acc, t) => {
@@ -377,6 +552,16 @@ export default function AsistenteDashboard() {
   )
 
   const fechaSeleccionada = useMemo(() => new Date(`${fechaCalendario}T00:00:00`), [fechaCalendario])
+  const diasSemana = useMemo(() => {
+    const dia = new Date(fechaSeleccionada)
+    const startOffset = (dia.getDay() + 6) % 7
+    dia.setDate(dia.getDate() - startOffset)
+    return Array.from({ length: 7 }, (_, i) => {
+      const f = new Date(dia)
+      f.setDate(dia.getDate() + i)
+      return f
+    })
+  }, [fechaSeleccionada])
   const diasMes = useMemo(() => {
     const year = fechaSeleccionada.getFullYear()
     const month = fechaSeleccionada.getMonth()
@@ -390,6 +575,7 @@ export default function AsistenteDashboard() {
       return f
     })
   }, [fechaSeleccionada])
+  const turnosFechaSeleccionada = turnosPorFecha[fechaCalendario] ?? []
 
   const cerrarSesion = () => {
     cerrandoSesionRef.current = true
@@ -404,6 +590,91 @@ export default function AsistenteDashboard() {
 
   const refrescarTurnos = () => {
     if (usuario) void getTurnosDeAsistente(usuario.id).then(setTurnos)
+  }
+
+  const actualizarAgendaSeleccionada = (agendaActualizada: Agenda) => {
+    setAgendaPorProfesional((actual) => ({
+      ...actual,
+      [agendaActualizada.profesionalId]: agendaActualizada,
+    }))
+  }
+
+  const onAgregarDisponibilidad = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    if (!agendaSeleccionada) {
+      showToast('El profesional no tiene agenda activa', 'error')
+      return
+    }
+    try {
+      const actualizada = await agregarConfiguracion(agendaSeleccionada.id, {
+        id: null,
+        diaSemana: disponibilidad.diaSemana,
+        inicioSlot: disponibilidad.inicio,
+        finSlot: disponibilidad.fin,
+        duracionSlotMinutos: parseInt(disponibilidad.duracion, 10),
+      })
+      actualizarAgendaSeleccionada(actualizada)
+      showToast('Disponibilidad agregada', 'success')
+    } catch (err) {
+      showToast(extraerError(err), 'error')
+    }
+  }
+
+  const onEliminarHorarioConfig = async (configuracion: ConfiguracionAgenda, horario: string) => {
+    if (!agendaSeleccionada || !configuracion.id) return
+    try {
+      const inicioBloque = minutosDeHora(configuracion.inicioSlot)
+      const finBloque = minutosDeHora(configuracion.finSlot)
+      const inicioHorario = minutosDeHora(horario)
+      const finHorario = inicioHorario + configuracion.duracionSlotMinutos
+
+      const bloquesRestantes = [
+        { inicioSlot: horaDeMinutos(inicioBloque), finSlot: horaDeMinutos(inicioHorario) },
+        { inicioSlot: horaDeMinutos(finHorario), finSlot: horaDeMinutos(finBloque) },
+      ].filter((bloque) => minutosDeHora(bloque.finSlot) - minutosDeHora(bloque.inicioSlot) >= configuracion.duracionSlotMinutos)
+
+      let agendaActualizada = await eliminarConfiguracion(agendaSeleccionada.id, configuracion.id)
+      for (const bloque of bloquesRestantes) {
+        agendaActualizada = await agregarConfiguracion(agendaSeleccionada.id, {
+          id: null,
+          diaSemana: configuracion.diaSemana,
+          inicioSlot: bloque.inicioSlot,
+          finSlot: bloque.finSlot,
+          duracionSlotMinutos: configuracion.duracionSlotMinutos,
+        })
+      }
+      actualizarAgendaSeleccionada(agendaActualizada)
+      showToast('Horario eliminado', 'success')
+    } catch (err) {
+      showToast(extraerError(err), 'error')
+    }
+  }
+
+  const onEliminarGrupoConfig = async (grupo: GrupoConfiguracionAgenda) => {
+    if (!agendaSeleccionada) return
+    try {
+      let agendaActualizada: Agenda | null = null
+      for (const configuracion of grupo.configuraciones) {
+        if (!configuracion.id) continue
+        agendaActualizada = await eliminarConfiguracion(agendaSeleccionada.id, configuracion.id)
+      }
+      if (agendaActualizada) {
+        actualizarAgendaSeleccionada(agendaActualizada)
+      }
+      showToast('Bloque eliminado', 'success')
+    } catch (err) {
+      showToast(extraerError(err), 'error')
+    }
+  }
+
+  const onConfirmarEliminarDisponibilidad = async () => {
+    if (!eliminacionDisponibilidad) return
+    if (eliminacionDisponibilidad.tipo === 'grupo') {
+      await onEliminarGrupoConfig(eliminacionDisponibilidad.grupo)
+    } else {
+      await onEliminarHorarioConfig(eliminacionDisponibilidad.configuracion, eliminacionDisponibilidad.horario)
+    }
+    setEliminacionDisponibilidad(null)
   }
 
   const onCrearTurno = async (e: FormEvent<HTMLFormElement>) => {
@@ -437,6 +708,7 @@ export default function AsistenteDashboard() {
         iniciaEn: `${turnoNuevo.fecha}T${turnoNuevo.horario}:00`,
         duracionMinutos: parseInt(turnoNuevo.duracion, 10),
         notas: turnoNuevo.notas,
+        precioServicio: servicioTurnoNuevoSeleccionado?.precio,
       })
       refrescarTurnos()
       setTurnoNuevo((n) => ({
@@ -456,8 +728,12 @@ export default function AsistenteDashboard() {
     e.preventDefault()
     const t = turnos.find((x) => x.id === turnoEditarId)
     if (!t) return
-    if (!puedeModificarTurno) {
+    if (!turnoEditarCamposCompletos) {
       showToast('Completa turno, fecha y horario', 'error')
+      return
+    }
+    if (!turnoEditarTieneCambios) {
+      showToast('Necesitas hacer al menos una modificacion', 'error')
       return
     }
     try {
@@ -520,11 +796,34 @@ export default function AsistenteDashboard() {
         telefono: perfilForm.telefono.trim(),
         urlAvatar: perfilForm.urlAvatar.trim(),
       })
-      iniciar({ token: sesion.token, usuario: actualizado })
+      iniciar({ token: sesion.token, usuario: actualizado }, 'ASISTENTE')
       showToast('Perfil actualizado.', 'success')
       navigate('/asistente')
     } catch (err) {
       showToast(extraerError(err), 'error')
+    }
+  }
+
+  const irAPerfilCliente = async () => {
+    if (!usuario) return
+    if (usuario.roles.includes('CLIENTE') && usuario.perfilClienteId != null) {
+      setMostrandoCambioPerfil(false)
+      cambiarRolActivo('CLIENTE')
+      navigate('/cliente')
+      return
+    }
+
+    setActivandoPerfil(true)
+    try {
+      const auth = await activarRol({ rol: 'CLIENTE' })
+      iniciar(auth, 'CLIENTE')
+      showToast('Perfil cliente activado.', 'success')
+      setMostrandoCambioPerfil(false)
+      navigate('/cliente')
+    } catch (err) {
+      showToast(extraerError(err), 'error')
+    } finally {
+      setActivandoPerfil(false)
     }
   }
 
@@ -680,25 +979,19 @@ export default function AsistenteDashboard() {
 
       <main className="mx-auto flex w-full max-w-[1440px] flex-col gap-6 px-4 py-6 sm:px-6 sm:py-7 xl:px-10">
         {seccionActual === 'dashboard' && (
-          <section className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
+          <section className="grid items-start gap-6 xl:grid-cols-[1.15fr_0.85fr]">
             <article className="order-2 rounded-lg border border-borde-suave bg-white p-6 shadow-sm xl:p-7">
               <div>
                 <div>
-                  <h2 className="text-2xl font-black text-texto-principal">Turnos del dia</h2>
-                  <p className="text-sm text-texto-secundario">Agenda operativa para hoy.</p>
+                  <h2 className="text-2xl font-black text-texto-principal">Proximos turnos</h2>
+                  <p className="text-sm text-texto-secundario">Agenda operativa con tus reservas futuras.</p>
                 </div>
               </div>
               <div className="mt-5 grid gap-4">
-                {turnosDelDia.map((t) => (
+                {turnosProximos.map((t) => (
                   <article key={t.id} className="rounded-2xl border border-borde bg-fondo p-5 shadow-sm">
-                    <div className="flex items-start justify-between gap-4">
-                      <div>
-                        <span className="text-[11px] font-bold uppercase text-texto-suave">Fecha y hora</span>
-                        <p className="mt-1 text-sm font-semibold text-texto-principal">{fechaCortaDe(t)} - {horaDe(t)}</p>
-                      </div>
-                      <span className={`inline-flex rounded-lg border px-3 py-1 text-sm font-bold ${estadoClass[t.estado]}`}>{estadoLabel[t.estado]}</span>
-                    </div>
-                    <div className="mt-5 grid gap-5">
+                    <p className="text-sm font-black text-texto-principal">{fechaCortaDe(t)} - {horaDe(t)}</p>
+                    <div className="mt-5 grid gap-5 sm:grid-cols-2">
                       <div>
                         <span className="text-[11px] font-bold uppercase text-texto-suave">Profesional</span>
                         <p className="mt-1 text-sm font-semibold text-texto-principal">{t.profesionalNombre}</p>
@@ -708,13 +1001,13 @@ export default function AsistenteDashboard() {
                         <p className="mt-1 text-sm font-semibold text-texto-principal">{t.clienteNombre}</p>
                       </div>
                       <div>
-                        <span className="text-[11px] font-bold uppercase text-texto-suave">Motivo</span>
+                        <span className="text-[11px] font-bold uppercase text-texto-suave">Servicio</span>
                         <p className="mt-1 text-sm font-semibold text-texto-principal">{t.notas || `${t.duracionMinutos} min`}</p>
                       </div>
                     </div>
                   </article>
                 ))}
-                {turnosDelDia.length === 0 && <p className="text-sm text-texto-secundario">Sin turnos para hoy.</p>}
+                {turnosProximos.length === 0 && <p className="text-sm text-texto-secundario">Sin proximos turnos.</p>}
               </div>
             </article>
 
@@ -722,41 +1015,122 @@ export default function AsistenteDashboard() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-2xl font-black text-texto-principal">Calendario</h2>
-                  <p className="text-sm text-texto-secundario">Vista mensual de turnos asignados.</p>
+                  <p className="text-sm text-texto-secundario">Vista de turnos asignados.</p>
                 </div>
-                <Input type="date" value={fechaCalendario} onClick={(e) => abrirCalendario(e.currentTarget)} onChange={(e) => setFechaCalendario(e.target.value)} className="max-w-[190px]" />
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                  <div className="inline-flex rounded-xl border border-borde bg-fondo p-1">
+                    {(['dia', 'semana', 'mes'] as const).map((vista) => (
+                      <button
+                        key={vista}
+                        type="button"
+                        onClick={() => setVistaCalendario(vista)}
+                        className={`rounded-lg px-4 py-2 text-sm font-bold transition-colors ${
+                          vistaCalendario === vista ? 'bg-white text-primario shadow-sm' : 'text-texto-secundario hover:text-texto-principal'
+                        }`}
+                      >
+                        {vista === 'dia' ? 'Dia' : vista === 'semana' ? 'Semana' : 'Mes'}
+                      </button>
+                    ))}
+                  </div>
+                  <Input type="date" value={fechaCalendario} onClick={(e) => abrirCalendario(e.currentTarget)} onChange={(e) => setFechaCalendario(e.target.value)} className="sm:w-[190px]" />
+                </div>
               </div>
 
-              <div className="mt-5 grid grid-cols-7 gap-2 text-center text-xs font-bold uppercase text-texto-secundario">
-                {['Lun', 'Mar', 'Mie', 'Jue', 'Vie', 'Sab', 'Dom'].map((d) => <span key={d}>{d}</span>)}
-              </div>
-              <div className="mt-2 grid grid-cols-7 gap-2">
-                {diasMes.map((dia) => {
-                  const fechaIso = dia.toISOString().slice(0, 10)
-                  const turnosDia = turnosPorFecha[fechaIso] ?? []
-                  const esMes = dia.getMonth() === fechaSeleccionada.getMonth()
-                  const sel = fechaIso === fechaCalendario
-                  return (
-                    <button
-                      key={fechaIso}
-                      onClick={() => setFechaCalendario(fechaIso)}
-                      className={`min-h-[68px] rounded-lg border p-1.5 text-left sm:min-h-[86px] sm:p-2 ${
-                        sel ? 'border-primario bg-primario-claro' : 'border-borde bg-fondo hover:border-primario-suave hover:bg-white'
-                      } ${esMes ? 'opacity-100' : 'opacity-45'}`}
-                    >
-                      <span className="text-xs font-black text-texto-principal sm:text-sm">{dia.getDate()}</span>
-                      <div className="mt-2 grid gap-1">
-                        {turnosDia.slice(0, 2).map((t) => (
-                          <span key={t.id} className="truncate rounded bg-white px-1 py-0.5 text-[10px] font-bold text-primario sm:px-1.5 sm:py-1 sm:text-[11px]">
-                            {horaDe(t)} {t.profesionalNombre.split(' ')[0]}
-                          </span>
-                        ))}
-                        {turnosDia.length > 2 && <span className="text-[11px] font-bold text-texto-secundario">+{turnosDia.length - 2} mas</span>}
-                      </div>
-                    </button>
-                  )
-                })}
-              </div>
+              {vistaCalendario === 'mes' && (
+                <>
+                  <div className="mt-5 grid grid-cols-7 gap-2 text-center text-xs font-bold uppercase text-texto-secundario">
+                    {['Lun', 'Mar', 'Mie', 'Jue', 'Vie', 'Sab', 'Dom'].map((d) => <span key={d}>{d}</span>)}
+                  </div>
+                  <div className="mt-2 grid grid-cols-7 gap-2">
+                    {diasMes.map((dia) => {
+                      const fechaIso = dia.toISOString().slice(0, 10)
+                      const turnosDia = turnosPorFecha[fechaIso] ?? []
+                      const esMes = dia.getMonth() === fechaSeleccionada.getMonth()
+                      const sel = fechaIso === fechaCalendario
+                      return (
+                        <button
+                          key={fechaIso}
+                          type="button"
+                          onClick={() => setFechaCalendario(fechaIso)}
+                          className={`min-h-[68px] rounded-lg border p-1.5 text-left sm:min-h-[86px] sm:p-2 ${
+                            sel ? 'border-primario bg-primario-claro' : 'border-borde bg-fondo hover:border-primario-suave hover:bg-white'
+                          } ${esMes ? 'opacity-100' : 'opacity-45'}`}
+                        >
+                          <span className="text-xs font-black text-texto-principal sm:text-sm">{dia.getDate()}</span>
+                          <div className="mt-2 grid gap-1">
+                            {turnosDia.slice(0, 2).map((t) => (
+                              <span key={t.id} className="truncate rounded bg-white px-1 py-0.5 text-[10px] font-bold text-primario sm:px-1.5 sm:py-1 sm:text-[11px]">
+                                {horaDe(t)} {t.profesionalNombre.split(' ')[0]}
+                              </span>
+                            ))}
+                            {turnosDia.length > 2 && <span className="text-[11px] font-bold text-texto-secundario">+{turnosDia.length - 2} mas</span>}
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </>
+              )}
+
+              {vistaCalendario === 'semana' && (
+                <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-7">
+                  {diasSemana.map((dia) => {
+                    const fechaIso = dia.toISOString().slice(0, 10)
+                    const turnosDia = turnosPorFecha[fechaIso] ?? []
+                    return (
+                      <button
+                        key={fechaIso}
+                        type="button"
+                        onClick={() => setFechaCalendario(fechaIso)}
+                        className={`rounded-2xl border p-4 text-left transition-colors ${
+                          fechaIso === fechaCalendario ? 'border-primario bg-primario-claro' : 'border-borde bg-fondo hover:border-primario-suave hover:bg-white'
+                        }`}
+                      >
+                        <p className="text-xs font-bold uppercase text-texto-secundario">{dia.toLocaleDateString('es-PY', { weekday: 'short' })}</p>
+                        <p className="mt-1 text-2xl font-black text-texto-principal">{dia.getDate()}</p>
+                        <div className="mt-4 space-y-2">
+                          {turnosDia.length > 0 ? turnosDia.map((t) => (
+                            <div key={t.id} className="rounded-xl bg-white px-3 py-2 text-xs font-semibold text-texto-principal">
+                              {horaDe(t)} - {t.profesionalNombre.split(' ')[0]}
+                            </div>
+                          )) : <p className="text-xs text-texto-suave">Sin turnos</p>}
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+
+              {vistaCalendario === 'dia' && (
+                <div className="mt-5 rounded-2xl border border-borde bg-fondo p-5">
+                  <p className="text-xs font-bold uppercase tracking-[0.12em] text-texto-secundario">Dia seleccionado</p>
+                  <h3 className="mt-1 text-2xl font-black text-texto-principal">{fechaDiaSeleccionado(fechaCalendario)}</h3>
+                  <div className="mt-5 space-y-3">
+                    {turnosFechaSeleccionada.length > 0 ? turnosFechaSeleccionada.map((t) => (
+                      <article key={t.id} className="rounded-2xl border border-borde bg-white p-5 shadow-sm">
+                        <div className="grid gap-4 sm:grid-cols-4">
+                          <div>
+                            <p className="text-xs font-bold uppercase text-texto-suave">Profesional</p>
+                            <p className="mt-1 font-bold text-texto-principal">{t.profesionalNombre}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs font-bold uppercase text-texto-suave">Cliente</p>
+                            <p className="mt-1 font-bold text-texto-principal">{t.clienteNombre}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs font-bold uppercase text-texto-suave">Servicio</p>
+                            <p className="mt-1 font-bold text-texto-principal">{t.notas || 'Sin notas'}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs font-bold uppercase text-texto-suave">Horario</p>
+                            <p className="mt-1 font-bold text-texto-principal">{horaDe(t)}</p>
+                          </div>
+                        </div>
+                      </article>
+                    )) : <p className="text-sm text-texto-secundario">Sin turnos para este dia.</p>}
+                  </div>
+                </div>
+              )}
 
             </article>
           </section>
@@ -764,6 +1138,137 @@ export default function AsistenteDashboard() {
 
         {seccionActual === 'agenda' && (
           <>
+            <section className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
+              <article className="rounded-lg border border-borde-suave bg-white p-6 shadow-sm xl:p-7">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                  <div>
+                    <h2 className="text-2xl font-black text-texto-principal">Configuraciones horarias</h2>
+                    <p className="text-sm text-texto-secundario">Administra la disponibilidad del profesional seleccionado.</p>
+                  </div>
+                  <div className="w-full sm:max-w-[260px]">
+                    <Label>Profesional</Label>
+                    <Select value={filtrosAgenda.profesionalId} onChange={(e) => setFiltrosAgenda({ ...filtrosAgenda, profesionalId: e.target.value })}>
+                      {profesionalesAceptados.map((p) => <option key={p.profesionalId} value={p.profesionalId}>{p.profesionalNombre}</option>)}
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="mt-5 space-y-3">
+                  {!agendaSeleccionada && (
+                    <p className="rounded-lg border border-dashed border-borde bg-fondo px-4 py-6 text-center text-sm text-texto-secundario">
+                      El profesional seleccionado no tiene agenda activa.
+                    </p>
+                  )}
+                  {agendaSeleccionada && diasOrden.map((dia) => {
+                    const configuracionesDia = configuracionesPorDia[dia]
+                    return (
+                      <details key={dia} className="group rounded-lg border border-borde bg-fondo">
+                        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
+                          <span className="text-sm font-black text-texto-principal">{diasLabels[dia]}</span>
+                          <span className="text-xs font-bold text-primario group-open:hidden">Ver horarios</span>
+                          <span className="hidden text-xs font-bold text-primario group-open:inline">Ocultar</span>
+                        </summary>
+                        <div className="space-y-3 border-t border-borde px-4 py-3">
+                          {configuracionesDia.length === 0 && (
+                            <p className="rounded-lg border border-dashed border-borde bg-white px-3 py-2 text-sm text-texto-secundario">
+                              Sin horarios cargados.
+                            </p>
+                          )}
+                          {configuracionesDia.map((grupo) => (
+                            <div key={`${grupo.diaSemana}-${grupo.duracionSlotMinutos}`} className="rounded-lg border border-borde bg-white p-3">
+                              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                                <p className="text-xs font-bold text-texto-secundario">
+                                  Cada {grupo.duracionSlotMinutos} min
+                                </p>
+                                {grupo.configuraciones.some((configuracion) => configuracion.id) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setEliminacionDisponibilidad({ tipo: 'grupo', grupo })}
+                                    className="w-fit text-xs font-bold text-peligro hover:underline"
+                                  >
+                                    Eliminar bloque
+                                  </button>
+                                )}
+                              </div>
+                              <div className="mt-3 flex flex-wrap gap-2">
+                                {grupo.horarios.map(({ horario, configuracion }) => (
+                                  <button
+                                    key={`${configuracion.id}-${horario}`}
+                                    type="button"
+                                    onClick={() => setEliminacionDisponibilidad({ tipo: 'horario', configuracion, horario })}
+                                    className="rounded-lg border border-primario-suave bg-primario-claro px-3 py-1.5 text-sm font-bold text-primario transition-colors hover:border-red-200 hover:bg-red-50 hover:text-peligro"
+                                    title={`Eliminar horario ${horario}`}
+                                  >
+                                    {horario}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </details>
+                    )
+                  })}
+                </div>
+              </article>
+
+              <form onSubmit={onAgregarDisponibilidad} className="rounded-lg border border-borde-suave bg-white p-6 shadow-sm xl:p-7">
+                <h2 className="text-2xl font-black text-texto-principal">Agregar disponibilidad</h2>
+                <p className="text-sm text-texto-secundario">Suma nuevos bloques horarios al profesional seleccionado.</p>
+                <div className="mt-5 grid gap-5 lg:grid-cols-2">
+                  <div className="lg:col-span-2">
+                    <Label>Dia</Label>
+                    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {diasOrden.map((dia) => (
+                        <button
+                          key={dia}
+                          type="button"
+                          onClick={() => setDisponibilidad({ ...disponibilidad, diaSemana: dia })}
+                          className={`rounded-lg border px-3 py-2.5 text-sm font-bold transition-colors ${
+                            disponibilidad.diaSemana === dia
+                              ? 'border-primario bg-primario text-white shadow-sm'
+                              : 'border-borde bg-white text-texto-secundario hover:bg-primario-claro hover:text-primario'
+                          }`}
+                        >
+                          {diasLabels[dia]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="lg:col-span-2">
+                    <Label>Duracion</Label>
+                    <div className="mt-2 grid grid-cols-3 gap-2">
+                      {['30', '45', '60'].map((duracion) => (
+                        <button
+                          key={duracion}
+                          type="button"
+                          onClick={() => setDisponibilidad({ ...disponibilidad, duracion })}
+                          className={`rounded-lg border px-3 py-2.5 text-sm font-bold transition-colors ${
+                            disponibilidad.duracion === duracion
+                              ? 'border-primario bg-primario text-white shadow-sm'
+                              : 'border-borde bg-white text-texto-secundario hover:bg-primario-claro hover:text-primario'
+                          }`}
+                        >
+                          {duracion} min
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <Label>Hora inicio</Label>
+                    <Input type="time" value={disponibilidad.inicio} onChange={(e) => setDisponibilidad({ ...disponibilidad, inicio: e.target.value })} />
+                  </div>
+                  <div>
+                    <Label>Hora fin</Label>
+                    <Input type="time" value={disponibilidad.fin} onChange={(e) => setDisponibilidad({ ...disponibilidad, fin: e.target.value })} />
+                  </div>
+                  <BotonPrimario type="submit" className="w-fit justify-self-end md:col-span-2" disabled={!agendaSeleccionada}>
+                    Agregar
+                  </BotonPrimario>
+                </div>
+              </form>
+            </section>
+
             <section className="rounded-lg border border-borde-suave bg-white p-6 shadow-sm xl:p-7">
               <div className="flex flex-col gap-5">
                 <div>
@@ -812,7 +1317,7 @@ export default function AsistenteDashboard() {
                       </div>
                       <div>
                         <p className="text-xs font-bold uppercase text-texto-secundario">Fecha</p>
-                        <p className="mt-1 text-sm font-semibold text-texto-principal">{fechaIsoDe(t)}</p>
+                        <p className="mt-1 text-sm font-semibold text-texto-principal">{fechaDiaSeleccionado(fechaIsoDe(t))}</p>
                       </div>
                       <div>
                         <p className="text-xs font-bold uppercase text-texto-secundario">Horario</p>
@@ -863,7 +1368,7 @@ export default function AsistenteDashboard() {
                 <div className="mt-6 grid gap-4 rounded-lg border border-borde bg-fondo p-4 lg:grid-cols-4">
                   <div className="lg:max-w-[270px]">
                     <Label>Profesional</Label>
-                    <Select value={turnoNuevo.profesionalId} onChange={(e) => setTurnoNuevo({ ...turnoNuevo, profesionalId: e.target.value })}>
+                    <Select value={turnoNuevo.profesionalId} onChange={(e) => setTurnoNuevo({ ...turnoNuevo, profesionalId: e.target.value, notas: '', horario: '' })}>
                       {profesionalesAceptados.map((p) => <option key={p.profesionalId} value={p.profesionalId}>{p.profesionalNombre}</option>)}
                     </Select>
                   </div>
@@ -909,8 +1414,26 @@ export default function AsistenteDashboard() {
                     </>
                   )}
                   <div className={`lg:col-span-2 lg:max-w-[560px] ${turnoNuevo.tipoCliente === 'registrado' ? 'lg:row-start-4' : 'lg:row-start-5'}`}>
-                    <Label>Servicio (notas)</Label>
-                    <Input value={turnoNuevo.notas} onChange={(e) => setTurnoNuevo({ ...turnoNuevo, notas: e.target.value })} />
+                    <Label>Servicio</Label>
+                    <div className="rounded-xl border border-borde bg-white p-2">
+                      <Select
+                        value={turnoNuevo.notas}
+                        onChange={(e) => setTurnoNuevo({ ...turnoNuevo, notas: e.target.value })}
+                        disabled={serviciosTurnoNuevo.length === 0}
+                        className="border-0 bg-transparent focus:ring-0"
+                      >
+                        <option value="">{serviciosTurnoNuevo.length === 0 ? 'Sin servicios cargados' : 'Selecciona un servicio'}</option>
+                        {serviciosTurnoNuevo.map((servicio) => (
+                          <option key={servicio.nombre} value={servicio.nombre}>{servicio.nombre}</option>
+                        ))}
+                      </Select>
+                      <div className="mt-2 flex items-center justify-between rounded-lg bg-fondo px-3 py-2 text-sm">
+                        <span className="font-semibold text-texto-secundario">Precio del servicio</span>
+                        <span className={`font-black ${servicioTurnoNuevoSeleccionado ? 'text-primario' : 'text-texto-suave'}`}>
+                          {servicioTurnoNuevoSeleccionado ? formatPrecio(servicioTurnoNuevoSeleccionado.precio) : 'Selecciona un servicio'}
+                        </span>
+                      </div>
+                    </div>
                   </div>
                   <div className={`lg:max-w-[270px] ${turnoNuevo.tipoCliente === 'registrado' ? 'lg:row-start-5' : 'lg:row-start-6'}`}>
                     <Label>Fecha</Label>
@@ -974,10 +1497,34 @@ export default function AsistenteDashboard() {
                       </Select>
                     </div>
                     <div className="lg:max-w-[270px]"><Label>Fecha</Label><Input type="date" value={turnoEditar.fecha} onClick={(e) => abrirCalendario(e.currentTarget)} onChange={(e) => setTurnoEditar({ ...turnoEditar, fecha: e.target.value })} /></div>
-                    <div className="lg:max-w-[270px]"><Label>Horario</Label><Input type="time" value={turnoEditar.horario} onChange={(e) => setTurnoEditar({ ...turnoEditar, horario: e.target.value })} /></div>
+                    <div className="lg:col-span-2">
+                      <Label>Horario</Label>
+                      <div className="mt-2 flex min-h-[52px] flex-wrap gap-2">
+                        {!turnoEditar.fecha && (
+                          <span className="px-2 py-2 text-sm text-texto-secundario">Selecciona una fecha</span>
+                        )}
+                        {turnoEditar.fecha && horariosTurnoEditar.length === 0 && (
+                          <span className="px-2 py-2 text-sm text-texto-secundario">Sin horarios disponibles.</span>
+                        )}
+                        {horariosTurnoEditar.map((hora) => (
+                          <button
+                            key={hora}
+                            type="button"
+                            onClick={() => setTurnoEditar({ ...turnoEditar, horario: hora })}
+                            className={`rounded-lg border px-3 py-2 text-sm font-bold ${
+                              turnoEditar.horario === hora
+                                ? 'border-primario bg-primario text-white'
+                                : 'border-primario-suave bg-primario-claro text-primario'
+                            }`}
+                          >
+                            {hora}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                     <div className="lg:col-span-2 lg:max-w-[560px]"><Label>Notas</Label><Textarea rows={3} value={turnoEditar.notas} onChange={(e) => setTurnoEditar({ ...turnoEditar, notas: e.target.value })} /></div>
                     <div className="flex justify-end lg:col-span-4">
-                      <span className={!puedeModificarTurno ? 'cursor-not-allowed' : ''} title={!puedeModificarTurno ? 'Necesitas completar todos los campos' : undefined}>
+                      <span className={!puedeModificarTurno ? 'cursor-not-allowed' : ''} title={mensajeModificarTurnoInhabilitado}>
                         <BotonPrimario
                           type="submit"
                           className={`min-w-[220px] ${!puedeModificarTurno ? 'pointer-events-none' : ''}`}
@@ -1049,7 +1596,7 @@ export default function AsistenteDashboard() {
                             <div className="mt-3 grid gap-3 sm:grid-cols-2">
                               <div>
                                 <p className="text-xs font-bold uppercase text-texto-secundario">Fecha</p>
-                                <p className="mt-1 text-sm text-texto-principal">{fechaIsoDe(proximoTurno)}</p>
+                                <p className="mt-1 text-sm text-texto-principal">{fechaDiaSeleccionado(fechaIsoDe(proximoTurno))}</p>
                               </div>
                               <div>
                                 <p className="text-xs font-bold uppercase text-texto-secundario">Horario</p>
@@ -1074,7 +1621,7 @@ export default function AsistenteDashboard() {
                             <div className="mt-3 grid gap-3 sm:grid-cols-2">
                               <div>
                                 <span className="block text-xs font-bold uppercase text-texto-secundario">Fecha</span>
-                                <span className="mt-1 block text-sm text-texto-principal">{fechaIsoDe(t)}</span>
+                                <span className="mt-1 block text-sm text-texto-principal">{fechaDiaSeleccionado(fechaIsoDe(t))}</span>
                               </div>
                               <div>
                                 <span className="block text-xs font-bold uppercase text-texto-secundario">Horario</span>
@@ -1168,30 +1715,50 @@ export default function AsistenteDashboard() {
             <h2 className="text-2xl font-black text-texto-principal">Mi perfil</h2>
             <p className="text-sm text-texto-secundario">Actualiza tus datos personales y foto de perfil.</p>
 
-            <form onSubmit={guardarPerfil} className="mt-6 max-w-3xl space-y-5">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-                <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-[18px] bg-primario text-2xl font-black text-white">
-                  {perfilForm.urlAvatar ? (
-                    <img src={perfilForm.urlAvatar} alt={perfilForm.nombreCompleto} className="h-full w-full object-cover" />
-                  ) : (
-                    inicialesAsistente || 'A'
-                  )}
+            <div className="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(420px,1fr)]">
+              <form onSubmit={guardarPerfil} className="rounded-lg border border-borde bg-fondo p-5">
+                <h3 className="text-sm font-black text-texto-principal">Datos personales</h3>
+                <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-center">
+                  <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-[18px] bg-primario text-2xl font-black text-white">
+                    {perfilForm.urlAvatar ? (
+                      <img src={perfilForm.urlAvatar} alt={perfilForm.nombreCompleto} className="h-full w-full object-cover" />
+                    ) : (
+                      inicialesAsistente || 'A'
+                    )}
+                  </div>
+                  <div className="flex-1">
+                    <Label>URL de foto</Label>
+                    <Input value={perfilForm.urlAvatar} onChange={(e) => setPerfilForm({ ...perfilForm, urlAvatar: e.target.value })} placeholder="https://..." />
+                  </div>
                 </div>
-                <div className="flex-1">
-                  <Label>URL de foto</Label>
-                  <Input value={perfilForm.urlAvatar} onChange={(e) => setPerfilForm({ ...perfilForm, urlAvatar: e.target.value })} placeholder="https://..." />
+
+                <div className="mt-5 grid gap-4 md:grid-cols-2">
+                  <div><Label>Nombre completo</Label><Input value={perfilForm.nombreCompleto} onChange={(e) => setPerfilForm({ ...perfilForm, nombreCompleto: e.target.value })} /></div>
+                  <div><Label>Telefono</Label><Input value={perfilForm.telefono} onChange={(e) => setPerfilForm({ ...perfilForm, telefono: e.target.value })} /></div>
                 </div>
-              </div>
 
-              <div className="grid gap-4 md:grid-cols-2">
-                <div><Label>Nombre completo</Label><Input value={perfilForm.nombreCompleto} onChange={(e) => setPerfilForm({ ...perfilForm, nombreCompleto: e.target.value })} /></div>
-                <div><Label>Telefono</Label><Input value={perfilForm.telefono} onChange={(e) => setPerfilForm({ ...perfilForm, telefono: e.target.value })} /></div>
-              </div>
+                <div className="mt-5 flex justify-end">
+                  <span className={`inline-flex ${!perfilTieneCambios ? 'cursor-not-allowed' : ''}`} title={!perfilTieneCambios ? 'Realiza al menos un cambio para guardar' : undefined}>
+                    <BotonPrimario type="submit" disabled={!perfilTieneCambios} className={!perfilTieneCambios ? 'pointer-events-none' : ''}>Guardar cambios</BotonPrimario>
+                  </span>
+                </div>
+              </form>
 
-              <span className={`inline-flex ${!perfilTieneCambios ? 'cursor-not-allowed' : ''}`} title={!perfilTieneCambios ? 'Realiza al menos un cambio para guardar' : undefined}>
-                <BotonPrimario type="submit" disabled={!perfilTieneCambios} className={!perfilTieneCambios ? 'pointer-events-none' : ''}>Guardar cambios</BotonPrimario>
-              </span>
-            </form>
+              <aside className="flex min-h-[240px] flex-col rounded-lg border border-borde bg-fondo p-6">
+                <p className="text-sm font-black text-texto-principal">Perfil actual</p>
+                <div className="mt-8">
+                  <span className="inline-flex w-fit rounded-lg border border-emerald-200 bg-emerald-100 px-3 py-1 text-sm font-bold text-emerald-700">Asistente activo</span>
+                  <p className="mt-8 max-w-[340px] text-sm leading-relaxed text-texto-secundario">
+                    Estas usando tu cuenta como asistente.
+                    <br />
+                    Podes cambiar al perfil cliente cuando necesites reservar turnos.
+                  </p>
+                </div>
+                <BotonPrimario type="button" onClick={() => setMostrandoCambioPerfil(true)} disabled={activandoPerfil} className="mt-8 w-full">
+                  {usuario.roles.includes('CLIENTE') && usuario.perfilClienteId != null ? 'Cambiar a cliente' : 'Activar cliente'}
+                </BotonPrimario>
+              </aside>
+            </div>
           </section>
         )}
 
@@ -1202,7 +1769,7 @@ export default function AsistenteDashboard() {
                 <h2 className="text-2xl font-black text-texto-principal">Historial de turnos</h2>
                 <p className="text-sm text-texto-secundario">Turnos pasados y actuales en agendas asignadas.</p>
               </div>
-              <div className="grid gap-3 lg:grid-cols-4 xl:max-w-5xl">
+              <div className="grid gap-3 lg:grid-cols-5 xl:max-w-6xl">
                 <div>
                   <Label>Profesional</Label>
                   <Select value={filtrosHistorial.profesionalId} onChange={(e) => setFiltrosHistorial({ ...filtrosHistorial, profesionalId: e.target.value })}>
@@ -1223,6 +1790,13 @@ export default function AsistenteDashboard() {
                     <option value="CANCELADO">Cancelado</option>
                   </Select>
                 </div>
+                <BotonSecundario
+                  type="button"
+                  className="self-end whitespace-nowrap"
+                  onClick={() => setFiltrosHistorial({ profesionalId: 'Todos', clienteEmail: '', fecha: '', estado: 'Todos' })}
+                >
+                  Limpiar filtros
+                </BotonSecundario>
               </div>
             </div>
 
@@ -1241,7 +1815,7 @@ export default function AsistenteDashboard() {
                   <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3">
                     <div>
                       <span className="text-[11px] font-bold uppercase text-texto-suave">Fecha</span>
-                      <p className="mt-0.5 text-sm font-black text-texto-principal">{fechaIsoDe(t)}</p>
+                      <p className="mt-0.5 text-sm font-black text-texto-principal">{fechaDiaSeleccionado(fechaIsoDe(t))}</p>
                     </div>
                     <div>
                       <span className="text-[11px] font-bold uppercase text-texto-suave">Horario</span>
@@ -1280,7 +1854,7 @@ export default function AsistenteDashboard() {
                     <th className="px-3 py-2">Horario</th>
                     <th className="px-3 py-2">Duracion</th>
                     <th className="px-3 py-2">Estado</th>
-                    <th className="px-3 py-2">Notas</th>
+                    <th className="px-3 py-2">Servicio</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1289,7 +1863,7 @@ export default function AsistenteDashboard() {
                       <td className="rounded-l-lg px-3 py-3 font-bold text-texto-principal">{t.profesionalNombre}</td>
                       <td className="px-3 py-3 text-texto-secundario">{t.clienteNombre}</td>
                       <td className="px-3 py-3 text-texto-secundario">{t.clienteEmail || 'Sin mail'}</td>
-                      <td className="px-3 py-3 text-texto-secundario">{fechaIsoDe(t)}</td>
+                      <td className="px-3 py-3 text-texto-secundario">{fechaDiaSeleccionado(fechaIsoDe(t))}</td>
                       <td className="px-3 py-3 text-texto-secundario">{horaDe(t)}</td>
                       <td className="px-3 py-3 text-texto-secundario">{t.duracionMinutos} min</td>
                       <td className="px-3 py-3"><span className={`rounded-lg border px-2.5 py-1 text-xs font-bold ${estadoClass[t.estado]}`}>{estadoLabel[t.estado]}</span></td>
@@ -1306,6 +1880,39 @@ export default function AsistenteDashboard() {
         )}
 
       </main>
+
+      {mostrandoCambioPerfil && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+          <div className="w-full max-w-md rounded-2xl border border-borde bg-white p-6 shadow-xl">
+            <h2 className="text-xl font-black text-texto-principal">
+              {usuario.roles.includes('CLIENTE') && usuario.perfilClienteId != null ? 'Cambiar a cliente' : 'Activar cliente'}
+            </h2>
+            <p className="mt-4 text-sm leading-6 text-texto-secundario">
+              {usuario.roles.includes('CLIENTE') && usuario.perfilClienteId != null
+                ? '¿Estas seguro de cambiar al perfil cliente?'
+                : '¿Estas seguro de activar el perfil cliente?'}
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <BotonSecundario
+                type="button"
+                className="h-12 w-28"
+                onClick={() => setMostrandoCambioPerfil(false)}
+                disabled={activandoPerfil}
+              >
+                Cancelar
+              </BotonSecundario>
+              <BotonPrimario
+                type="button"
+                className="h-12 w-28"
+                onClick={irAPerfilCliente}
+                disabled={activandoPerfil}
+              >
+                Aceptar
+              </BotonPrimario>
+            </div>
+          </div>
+        </div>
+      )}
 
       {turnoACancelar && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
@@ -1503,6 +2110,39 @@ export default function AsistenteDashboard() {
                 </div>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {eliminacionDisponibilidad && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+          <div className="w-full max-w-md rounded-2xl border border-borde bg-white p-6 shadow-xl">
+            <h2 className="text-xl font-black text-texto-principal">Eliminar disponibilidad</h2>
+            <div className="mt-4 space-y-2 text-sm text-texto-secundario">
+              {eliminacionDisponibilidad.tipo === 'grupo' ? (
+                <>
+                  <p>¿Querés eliminar este bloque de horarios?</p>
+                  <p>Se eliminarán todos los horarios de ese bloque.</p>
+                </>
+              ) : (
+                <>
+                  <p>¿Querés eliminar el horario {eliminacionDisponibilidad.horario}?</p>
+                  <p>El resto de los horarios se mantendrá disponible.</p>
+                </>
+              )}
+            </div>
+            <div className="mt-6 flex justify-end gap-3">
+              <BotonSecundario type="button" className="h-12 w-20" onClick={() => setEliminacionDisponibilidad(null)}>
+                No
+              </BotonSecundario>
+              <button
+                type="button"
+                onClick={onConfirmarEliminarDisponibilidad}
+                className="h-12 w-20 rounded-lg border border-peligro bg-peligro text-sm font-bold text-white hover:bg-red-700"
+              >
+                Si
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -17,13 +17,16 @@ import {
   reservarTurno,
 } from '../../api/turnos'
 import { getFavoritos, toggleFavorito as toggleFavoritoApi } from '../../api/favoritos'
-import { getNotificaciones, marcarTodasLeidas } from '../../api/notificaciones'
+import { getNotificaciones, marcarLeida, marcarTodasLeidas } from '../../api/notificaciones'
+import { crearResena, getResenasProfesional } from '../../api/resenas'
 import { actualizarUsuario } from '../../api/usuarios'
+import { activarRol } from '../../api/auth'
 import type {
   Favorito,
   Notificacion,
   Profesional,
   ProfesionalSummary,
+  Resena,
   Slot,
   Turno,
 } from '../../api/types'
@@ -36,7 +39,7 @@ const navItems: ItemNavCliente[] = [
   { label: 'Panel de Control', seccion: 'dashboard' },
   { label: 'Buscar', seccion: 'buscar' },
   { label: 'Historial', seccion: 'historial' },
-  { label: 'Perfil', seccion: 'perfil' },
+  { label: 'Mi Perfil', seccion: 'perfil' },
 ]
 const navMobileOculto = new Set<SeccionCliente | 'dashboard'>(['perfil'])
 
@@ -53,8 +56,19 @@ const estadoLabel: Record<Turno['estado'], string> = {
   CANCELADO: 'Cancelado',
 }
 
+const coloresAvatarResena = [
+  'bg-blue-100 text-blue-700',
+  'bg-emerald-100 text-emerald-700',
+  'bg-amber-100 text-amber-700',
+  'bg-violet-100 text-violet-700',
+]
+
 function fechaIsoDe(t: { iniciaEn: string }): string {
   return t.iniciaEn.slice(0, 10)
+}
+
+function fechaDiaSeleccionado(fechaIso: string): string {
+  return fechaIso.split('-').reverse().join('/')
 }
 
 function horaDe(t: { iniciaEn: string }): string {
@@ -268,7 +282,7 @@ function AvatarProfesional({ nombre, urlAvatar }: { nombre: string; urlAvatar?: 
 export default function ClienteDashboard() {
   const navigate = useNavigate()
   const { seccion, idProfesional } = useParams()
-  const { usuario, sesion, iniciar, cerrar } = useSesion()
+  const { usuario, sesion, iniciar, cambiarRolActivo, cerrar } = useSesion()
   const { toast, showToast } = useToast()
 
   const [busqueda, setBusqueda] = useState('')
@@ -283,6 +297,7 @@ export default function ClienteDashboard() {
   const [turnos, setTurnos] = useState<Turno[]>([])
   const [favoritos, setFavoritos] = useState<Favorito[]>([])
   const [notificaciones, setNotificaciones] = useState<Notificacion[]>([])
+  const [resenasProfesional, setResenasProfesional] = useState<Resena[]>([])
 
   const [horarioSeleccionado, setHorarioSeleccionado] = useState('')
   const [servicio, setServicio] = useState('')
@@ -296,9 +311,16 @@ export default function ClienteDashboard() {
   const [fechaCalendario, setFechaCalendario] = useState(() => new Date().toISOString().slice(0, 10))
   const [filtrosHistorial, setFiltrosHistorial] = useState({ profesional: 'Todos', fecha: '', estado: 'Todos' as 'Todos' | Turno['estado'] })
   const [perfilForm, setPerfilForm] = useState({ nombreCompleto: '', telefono: '', urlAvatar: '' })
+  const [modalResena, setModalResena] = useState<{ turnoId: string; calificacion: number; comentario: string } | null>(null)
+  const [mostrarTodasResenas, setMostrarTodasResenas] = useState(false)
+  const [guardandoResena, setGuardandoResena] = useState(false)
+  const [turnoACancelar, setTurnoACancelar] = useState<Turno | null>(null)
+  const [activandoPerfil, setActivandoPerfil] = useState(false)
+  const [mostrandoCambioPerfil, setMostrandoCambioPerfil] = useState(false)
   const [menuUsuarioAbierto, setMenuUsuarioAbierto] = useState(false)
   const menuUsuarioRef = useRef<HTMLDivElement>(null)
   const cerrandoSesionRef = useRef(false)
+  const resenaSinComentario = !modalResena?.comentario.trim()
 
   const seccionActual = secciones.includes(seccion as SeccionCliente)
     ? (seccion as SeccionCliente)
@@ -308,8 +330,24 @@ export default function ClienteDashboard() {
     item.seccion === 'dashboard' ? basePath : `${basePath}/${item.seccion}`
   const pathNotificaciones = `${basePath}/notificaciones`
   const cantidadNotificaciones = notificaciones.length > 9 ? '9+' : String(notificaciones.length)
-  const precioTurno = profesionalDetalle?.precio ?? 0
-  const senaReserva = Math.max(Math.round(precioTurno * 0.5), 500)
+  const serviciosProfesional = useMemo(() => {
+    if (!profesionalDetalle) return []
+    const serviciosConPrecio = profesionalDetalle.serviciosConPrecio ?? []
+    if (serviciosConPrecio.length > 0) return serviciosConPrecio
+    return profesionalDetalle.servicios.map((nombre) => ({ nombre, precio: profesionalDetalle.precio }))
+  }, [profesionalDetalle])
+  const servicioSeleccionado = serviciosProfesional.find((item) => item.nombre === servicio) ?? null
+  const precioTurno = servicioSeleccionado?.precio ?? 0
+  const reservaIncompleta = enviandoReserva || !horarioSeleccionado || !servicioSeleccionado
+  const resumenResenasProfesional = useMemo(() => {
+    const cantidad = resenasProfesional.length
+    if (cantidad === 0) {
+      return { cantidad, promedio: null as number | null }
+    }
+    const total = resenasProfesional.reduce((sum, resena) => sum + resena.calificacion, 0)
+    return { cantidad, promedio: total / cantidad }
+  }, [resenasProfesional])
+  const senaReserva = servicioSeleccionado ? Math.max(Math.round(precioTurno * 0.5), 500) : 0
   const slotsReservables = useMemo(
     () => slots.filter((slot) => slotReservable(slot, ahora)),
     [slots, ahora],
@@ -370,13 +408,13 @@ export default function ClienteDashboard() {
   useEffect(() => {
     if (seccionActual !== 'buscar' && seccionActual !== 'dashboard') return
     const t = setTimeout(() => {
-      buscarProfesionales({ query: busqueda, especialidad: rubroServicio, localidad })
+      buscarProfesionales({ query: busqueda, especialidad: rubroServicio, localidad, fechaDeseada })
         .then(setResultados)
         .catch((e) => showToast(extraerError(e), 'error'))
     }, 250)
     return () => clearTimeout(t)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [busqueda, rubroServicio, localidad, seccionActual])
+  }, [busqueda, rubroServicio, localidad, fechaDeseada, seccionActual])
 
   // Carga de profesional detallado
   useEffect(() => {
@@ -385,11 +423,21 @@ export default function ClienteDashboard() {
     void getProfesional(Number(idProfesional))
       .then((p) => {
         setProfesionalDetalle(p)
-        if (p.servicios.length > 0) setServicio(p.servicios[0])
+        setServicio('')
       })
       .catch((e) => showToast(extraerError(e), 'error'))
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idProfesional, seccionActual])
+
+  useEffect(() => {
+    if (!profesionalDetalle?.id) {
+      setResenasProfesional([])
+      return
+    }
+    void getResenasProfesional(profesionalDetalle.id)
+      .then(setResenasProfesional)
+      .catch(() => setResenasProfesional([]))
+  }, [profesionalDetalle?.id])
 
   // Carga de slots cuando hay profesional + fecha
   useEffect(() => {
@@ -416,11 +464,6 @@ export default function ClienteDashboard() {
     document.addEventListener('mousedown', handleClickAfuera)
     return () => document.removeEventListener('mousedown', handleClickAfuera)
   }, [])
-
-  const turnosHoy = useMemo(() => {
-    const hoy = new Date().toISOString().slice(0, 10)
-    return turnos.filter((t) => fechaIsoDe(t) === hoy && t.estado !== 'CANCELADO')
-  }, [turnos])
 
   const turnosProximos = useMemo(() =>
     turnos
@@ -511,6 +554,10 @@ export default function ClienteDashboard() {
       showToast('Selecciona un horario disponible', 'error')
       return
     }
+    if (!servicioSeleccionado) {
+      showToast('Selecciona un servicio', 'error')
+      return
+    }
     setTurnoConfirmado(null)
     setMostrarCheckout(true)
   }
@@ -522,6 +569,10 @@ export default function ClienteDashboard() {
       showToast('Selecciona un horario disponible', 'error')
       return
     }
+    if (!servicioSeleccionado) {
+      showToast('Selecciona un servicio', 'error')
+      return
+    }
     setEnviandoReserva(true)
     try {
       const slot = slots.find((s) => s.iniciaEn === horarioSeleccionado)
@@ -531,6 +582,7 @@ export default function ClienteDashboard() {
         iniciaEn:        horarioSeleccionado,
         duracionMinutos: slot?.duracionMinutos ?? 45,
         notas:           [servicio, observaciones].filter(Boolean).join(' - '),
+        precioServicio:  precioTurno,
         pagarAlReservar: true,
         medioPago,
       })
@@ -561,10 +613,54 @@ export default function ClienteDashboard() {
     })
   }
 
+  const abrirModalResena = (turnoId: string | null) => {
+    if (!turnoId) return
+    setModalResena({ turnoId, calificacion: 5, comentario: '' })
+  }
+
+  const enviarResena = async (evento: FormEvent<HTMLFormElement>) => {
+    evento.preventDefault()
+    if (!modalResena || guardandoResena || resenaSinComentario || !usuario) return
+    setGuardandoResena(true)
+    try {
+      const nueva = await crearResena(modalResena)
+      setModalResena(null)
+      showToast('Gracias por dejar tu reseña', 'success')
+      const [notifs, turnosActualizados] = await Promise.all([
+        getNotificaciones(usuario.id),
+        usuario.perfilClienteId ? getTurnosCliente(usuario.perfilClienteId) : Promise.resolve(turnos),
+      ])
+      setNotificaciones(notifs)
+      setTurnos(turnosActualizados)
+      if (profesionalDetalle?.id === nueva.profesionalId) {
+        void getResenasProfesional(nueva.profesionalId).then(setResenasProfesional).catch(() => undefined)
+      }
+    } catch (e) {
+      showToast(extraerError(e), 'error')
+    } finally {
+      setGuardandoResena(false)
+    }
+  }
+
+  const marcarNoAsistio = async (notificacionId: string) => {
+    try {
+      await marcarLeida(notificacionId)
+      setNotificaciones((actuales) =>
+        actuales.map((notificacion) =>
+          notificacion.id === notificacionId ? { ...notificacion, leida: true } : notificacion,
+        ),
+      )
+      showToast('Listo, no se pedira calificar este turno.', 'success')
+    } catch (e) {
+      showToast(extraerError(e), 'error')
+    }
+  }
+
   const cancelar = async (id: string) => {
     try {
       const t = await cancelarTurno(id)
       setTurnos((actuales) => actuales.map((x) => (x.id === id ? t : x)))
+      setTurnoACancelar(null)
       showToast('Turno cancelado', 'success')
     } catch (e) {
       showToast(extraerError(e), 'error')
@@ -581,7 +677,7 @@ export default function ClienteDashboard() {
         telefono: perfilForm.telefono.trim(),
         urlAvatar: perfilForm.urlAvatar.trim(),
       })
-      iniciar({ token: sesion.token, usuario: actualizado })
+      iniciar({ token: sesion.token, usuario: actualizado }, 'CLIENTE')
       showToast('Perfil actualizado.', 'success')
       navigate('/cliente')
     } catch (e) {
@@ -593,6 +689,29 @@ export default function ClienteDashboard() {
     cerrandoSesionRef.current = true
     cerrar()
     navigate('/login', { replace: true })
+  }
+
+  const irAPerfilAsistente = async () => {
+    if (!usuario) return
+    if (usuario.roles.includes('ASISTENTE')) {
+      setMostrandoCambioPerfil(false)
+      cambiarRolActivo('ASISTENTE')
+      navigate('/asistente')
+      return
+    }
+
+    setActivandoPerfil(true)
+    try {
+      const auth = await activarRol({ rol: 'ASISTENTE' })
+      iniciar(auth, 'ASISTENTE')
+      showToast('Perfil asistente activado.', 'success')
+      setMostrandoCambioPerfil(false)
+      navigate('/asistente')
+    } catch (e) {
+      showToast(extraerError(e), 'error')
+    } finally {
+      setActivandoPerfil(false)
+    }
   }
 
   const inicialesUsuario = (usuario?.nombreCompleto ?? '')
@@ -700,44 +819,53 @@ export default function ClienteDashboard() {
       <main className="mx-auto flex w-full max-w-[1440px] flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8 xl:px-10">
         {seccionActual === 'dashboard' && (
           <>
-            <section className="grid gap-6 xl:grid-cols-[0.85fr_1.15fr]">
-              <article className="rounded-[28px] border border-primario-suave bg-white p-6 shadow-sm xl:p-7">
-                <div className="flex items-center justify-between gap-4">
-                  <div>
-                    <span className="text-sm font-bold uppercase tracking-[0.12em] text-primario">Hoy</span>
-                    <h2 className="mt-2 text-3xl font-black text-texto-principal">Turnos del dia</h2>
-                  </div>
-                </div>
+            <section className="grid items-start gap-5 xl:grid-cols-[250px_minmax(0,1fr)_280px] 2xl:grid-cols-[280px_minmax(0,1fr)_320px]">
+              <aside className="rounded-[28px] border border-primario-suave bg-white p-6 shadow-sm xl:p-7">
+                <h2 className="text-2xl font-black text-texto-principal">Favoritos</h2>
+                <p className="text-sm text-texto-secundario">Profesionales guardados.</p>
                 <div className="mt-5 grid gap-4">
-                  {turnosHoy.length > 0 ? turnosHoy.map((t) => (
-                    <div key={t.id} className="rounded-2xl border border-borde bg-fondo p-5 shadow-sm">
-                      <div className="flex items-start justify-between gap-4">
-                        <div>
-                          <span className="text-[11px] font-bold uppercase text-texto-suave">Fecha y hora</span>
-                          <p className="mt-1 text-sm font-semibold text-texto-principal">{fechaCortaDe(t)} - {horaDe(t)}</p>
-                        </div>
-                        <div className="text-right">
-                          <span className={`inline-flex rounded-lg border px-3 py-1 text-sm font-bold ${estadoClass[t.estado]}`}>{estadoLabel[t.estado]}</span>
-                        </div>
-                      </div>
-                      <div className="mt-5 space-y-4">
-                        <div>
-                          <span className="text-[11px] font-bold uppercase text-texto-suave">Profesional</span>
-                          <p className="mt-1 text-sm font-semibold text-texto-principal">{t.profesionalNombre}</p>
-                        </div>
-                        <div>
-                          <span className="text-[11px] font-bold uppercase text-texto-suave">Motivo</span>
-                          <p className="mt-1 text-sm font-semibold text-texto-principal">{t.notas || t.agendaNombre}</p>
+                  {favoritos.map((f) => (
+                    <article key={f.id} className="relative max-w-full overflow-hidden rounded-2xl border border-borde bg-fondo p-4 shadow-sm">
+                      <div className="pr-9">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-primario text-sm font-black text-white shadow-sm">
+                            {f.profesional.urlAvatar ? (
+                              <img src={f.profesional.urlAvatar} alt={f.profesional.nombreCompleto} className="h-full w-full object-cover object-center" />
+                            ) : (
+                              f.profesional.nombreCompleto.split(' ').slice(0, 2).map((parte) => parte[0]).join('').toUpperCase()
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <h3 className="truncate text-base font-black text-texto-principal">{f.profesional.nombreCompleto}</h3>
+                            <p className="mt-1 truncate text-sm font-semibold text-texto-secundario">{f.profesional.especialidad}</p>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  )) : (
+                      <button
+                        onClick={() => toggleFavorito(f.profesional.id)}
+                        className="absolute right-3 top-3 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-amber-500 transition-colors hover:bg-amber-100"
+                        aria-label={`Quitar ${f.profesional.nombreCompleto} de favoritos`}
+                      >
+                        <IconStar className="h-5 w-5" />
+                      </button>
+
+                      <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+                        <button type="button" onClick={() => verPerfilProfesional(f.profesional)} className="text-sm font-bold text-texto-secundario hover:text-primario">
+                          Ver perfil
+                        </button>
+                        <button type="button" onClick={() => irAReservarProfesional(f.profesional)} className="text-sm font-black text-primario hover:text-primario-hover">
+                          Reservar
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                  {favoritos.length === 0 && (
                     <div className="rounded-2xl border border-dashed border-borde bg-fondo px-4 py-8 text-sm text-texto-secundario">
-                      No tenes turnos para hoy.
+                      Aun no agregaste favoritos.
                     </div>
                   )}
                 </div>
-              </article>
+              </aside>
 
               <section className="rounded-[28px] border border-primario-suave bg-white p-6 shadow-sm xl:p-7">
               <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
@@ -835,27 +963,24 @@ export default function ClienteDashboard() {
                   <div className="flex items-center justify-between gap-4">
                     <div>
                       <p className="text-xs font-bold uppercase tracking-[0.12em] text-texto-secundario">Dia seleccionado</p>
-                      <h3 className="mt-1 text-2xl font-black text-texto-principal">{fechaCalendario}</h3>
+                      <h3 className="mt-1 text-2xl font-black text-texto-principal">{fechaDiaSeleccionado(fechaCalendario)}</h3>
                     </div>
                   </div>
                   <div className="mt-5 space-y-3">
                     {turnosFechaSeleccionada.length > 0 ? turnosFechaSeleccionada.map((t) => (
-                      <div key={t.id} className="rounded-2xl border border-borde bg-white p-5 shadow-sm">
-                        <div className="flex items-start justify-between gap-4">
-                          <div>
-                            <span className="text-[11px] font-bold uppercase text-texto-suave">Fecha y hora</span>
-                            <p className="mt-1 text-sm font-semibold text-texto-principal">{fechaCortaDe(t)} - {horaDe(t)}</p>
-                          </div>
-                          <span className={`inline-flex rounded-lg border px-3 py-1 text-sm font-bold ${estadoClass[t.estado]}`}>{estadoLabel[t.estado]}</span>
-                        </div>
-                        <div className="mt-5 space-y-4">
+                      <div key={t.id} className="rounded-2xl border border-borde bg-white p-4 shadow-sm">
+                        <div className="grid gap-4 sm:grid-cols-3">
                           <div>
                             <span className="text-[11px] font-bold uppercase text-texto-suave">Profesional</span>
                             <p className="mt-1 text-sm font-semibold text-texto-principal">{t.profesionalNombre}</p>
                           </div>
                           <div>
-                            <span className="text-[11px] font-bold uppercase text-texto-suave">Motivo</span>
+                            <span className="text-[11px] font-bold uppercase text-texto-suave">Servicio</span>
                             <p className="mt-1 text-sm font-semibold text-texto-principal">{t.notas || t.agendaNombre}</p>
+                          </div>
+                          <div>
+                            <span className="text-[11px] font-bold uppercase text-texto-suave">Horario</span>
+                            <p className="mt-1 text-sm font-semibold text-texto-principal">{horaDe(t)}</p>
                           </div>
                         </div>
                       </div>
@@ -867,98 +992,39 @@ export default function ClienteDashboard() {
                   </div>
                 </div>
               )}
-            </section>
-            </section>
+              </section>
 
-            <section className="rounded-lg border border-borde-suave bg-white p-6 shadow-sm xl:p-7">
-              <h2 className="text-2xl font-black text-texto-principal">Turnos proximos</h2>
-              <p className="text-sm text-texto-secundario">Reservas futuras confirmadas.</p>
-              <div className="mt-5 grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
-                {turnosProximos.length === 0 && (
-                  <div className="rounded-2xl border border-dashed border-borde px-4 py-8 text-sm text-texto-secundario md:col-span-2 2xl:col-span-3">
-                    No tenes turnos proximos.
-                  </div>
-                )}
-                {turnosProximos.map((t) => (
-                  <div key={t.id} className="rounded-2xl border border-borde bg-fondo p-5">
-                    <div className="flex items-start justify-between gap-4">
-                      <div>
-                        <p className="text-xs font-bold uppercase text-texto-secundario">Fecha y hora</p>
-                        <p className="mt-2 text-sm font-semibold text-texto-principal">{fechaCortaDe(t)} - {horaDe(t)}</p>
-                      </div>
-                      <span className={`rounded-lg border px-2.5 py-1 text-xs font-bold ${estadoClass[t.estado]}`}>{estadoLabel[t.estado]}</span>
+              <aside className="rounded-[28px] border border-primario-suave bg-white p-6 shadow-sm xl:p-7">
+                <h2 className="text-2xl font-black text-texto-principal">Turnos proximos</h2>
+                <p className="text-sm text-texto-secundario">Reservas futuras confirmadas.</p>
+                <div className="mt-5 grid gap-4">
+                  {turnosProximos.length === 0 && (
+                    <div className="rounded-2xl border border-dashed border-borde bg-fondo px-4 py-8 text-sm text-texto-secundario">
+                      No tenes turnos proximos.
                     </div>
-                    <div className="mt-5 grid gap-5">
+                  )}
+                  {turnosProximos.map((t) => (
+                    <div key={t.id} className="rounded-2xl border border-borde bg-fondo p-4">
                       <div>
-                        <p className="text-xs font-bold uppercase text-texto-secundario">Profesional</p>
-                        <p className="mt-2 text-sm font-semibold text-texto-principal">{t.profesionalNombre}</p>
+                        <p className="text-sm font-black text-texto-principal">{fechaCortaDe(t)} · {horaDe(t)}</p>
                       </div>
-                      <div>
-                        <p className="text-xs font-bold uppercase text-texto-secundario">Motivo / servicio</p>
-                        <p className="mt-2 text-sm font-semibold text-texto-principal">{t.notas || t.agendaNombre}</p>
+                      <div className="mt-4 grid gap-4">
+                        <div>
+                          <p className="text-xs font-bold uppercase text-texto-secundario">Profesional</p>
+                          <p className="mt-1 text-sm font-semibold text-texto-principal">{t.profesionalNombre}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs font-bold uppercase text-texto-secundario">Servicio</p>
+                          <p className="mt-1 text-sm font-semibold text-texto-principal">{t.notas || t.agendaNombre}</p>
+                        </div>
                       </div>
-                      <div>
-                        <p className="text-xs font-bold uppercase text-texto-secundario">Monto</p>
-                        <p className="mt-2 text-sm font-semibold text-texto-principal">{t.pago ? formatPrecio(t.pago.monto) : '-'}</p>
+                      <div className="mt-5 flex justify-end">
+                        <button onClick={() => setTurnoACancelar(t)} className="rounded-lg border border-peligro-suave bg-white px-4 py-2 text-xs font-bold text-peligro hover:bg-peligro-suave">Cancelar turno</button>
                       </div>
                     </div>
-                    <div className="mt-6 flex justify-end">
-                      <button onClick={() => cancelar(t.id)} className="rounded-lg border border-peligro-suave bg-white px-4 py-2 text-xs font-bold text-peligro hover:bg-peligro-suave">Cancelar turno</button>
-                    </div>
-                    </div>
-                ))}
-              </div>
-            </section>
-
-            <section className="rounded-lg border border-borde-suave bg-white p-6 shadow-sm xl:p-7">
-              <h2 className="text-2xl font-black text-texto-principal">Favoritos</h2>
-              <p className="text-sm text-texto-secundario">Profesionales guardados.</p>
-              <div className="mt-5 grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
-                {favoritos.map((f) => (
-                  <article key={f.id} className="rounded-lg border border-borde bg-white p-5 shadow-sm">
-                    <div className="flex items-start justify-between gap-4">
-                      <div>
-                        <span className="text-[11px] font-bold uppercase text-texto-suave">Profesional</span>
-                        <h3 className="mt-1 text-sm font-semibold text-texto-principal">{f.profesional.nombreCompleto}</h3>
-                      </div>
-                      <button
-                        onClick={() => toggleFavorito(f.profesional.id)}
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-amber-500 transition-colors hover:bg-amber-100"
-                        aria-label={`Quitar ${f.profesional.nombreCompleto} de favoritos`}
-                      >
-                        <IconStar className="h-5 w-5" />
-                      </button>
-                    </div>
-
-                    <div className="mt-6 grid gap-4">
-                      <div>
-                        <span className="text-[11px] font-bold uppercase text-texto-suave">Especialidad</span>
-                        <p className="mt-1 text-sm font-semibold text-texto-principal">{f.profesional.especialidad}</p>
-                      </div>
-                      <div>
-                        <span className="text-[11px] font-bold uppercase text-texto-suave">Localidad</span>
-                        <p className="mt-1 text-sm font-semibold text-texto-principal">{f.profesional.localidad}</p>
-                      </div>
-                      <div>
-                        <span className="text-[11px] font-bold uppercase text-texto-suave">Servicio base</span>
-                        <p className="mt-1 text-sm font-semibold text-texto-principal">{formatPrecio(f.profesional.precio)}</p>
-                      </div>
-                    </div>
-
-                    <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
-                      <BotonSecundario type="button" onClick={() => verPerfilProfesional(f.profesional)}>
-                        Ver perfil
-                      </BotonSecundario>
-                      <BotonSecundario type="button" onClick={() => irAReservarProfesional(f.profesional)}>
-                        Reservar turno
-                      </BotonSecundario>
-                    </div>
-                  </article>
-                ))}
-                {favoritos.length === 0 && (
-                  <p className="text-sm text-texto-secundario">Aun no agregaste favoritos.</p>
-                )}
-              </div>
+                  ))}
+                </div>
+              </aside>
             </section>
           </>
         )}
@@ -992,7 +1058,7 @@ export default function ClienteDashboard() {
                     <option value="CANCELADO">Cancelado</option>
                   </Select>
                 </div>
-                <BotonSecundario type="button" className="self-end" onClick={() => setFiltrosHistorial({ profesional: 'Todos', fecha: '', estado: 'Todos' })}>
+                <BotonSecundario type="button" className="h-[52px] w-fit self-end justify-self-start whitespace-nowrap px-8" onClick={() => setFiltrosHistorial({ profesional: 'Todos', fecha: '', estado: 'Todos' })}>
                   Limpiar filtros
                 </BotonSecundario>
               </div>
@@ -1014,7 +1080,7 @@ export default function ClienteDashboard() {
                       <p className="mt-2 text-sm font-semibold text-texto-principal">{t.profesionalNombre}</p>
                     </div>
                     <div>
-                      <p className="text-xs font-bold uppercase text-texto-secundario">Motivo / servicio</p>
+                      <p className="text-xs font-bold uppercase text-texto-secundario">Servicio</p>
                       <p className="mt-2 text-sm font-semibold text-texto-principal">{t.notas || t.agendaNombre}</p>
                     </div>
                     <div>
@@ -1038,30 +1104,50 @@ export default function ClienteDashboard() {
             <h2 className="text-2xl font-black text-texto-principal">Mi perfil</h2>
             <p className="text-sm text-texto-secundario">Actualiza tus datos personales y foto de perfil.</p>
 
-            <form onSubmit={guardarPerfil} className="mt-6 max-w-3xl space-y-5">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-                <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-[18px] bg-primario text-2xl font-black text-white">
-                  {perfilForm.urlAvatar ? (
-                    <img src={perfilForm.urlAvatar} alt={perfilForm.nombreCompleto} className="h-full w-full object-cover" />
-                  ) : (
-                    inicialesUsuario || 'U'
-                  )}
+            <div className="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(420px,1fr)]">
+              <form onSubmit={guardarPerfil} className="rounded-lg border border-borde bg-fondo p-5">
+                <h3 className="text-sm font-black text-texto-principal">Datos personales</h3>
+                <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-center">
+                  <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-[18px] bg-primario text-2xl font-black text-white">
+                    {perfilForm.urlAvatar ? (
+                      <img src={perfilForm.urlAvatar} alt={perfilForm.nombreCompleto} className="h-full w-full object-cover" />
+                    ) : (
+                      inicialesUsuario || 'U'
+                    )}
+                  </div>
+                  <div className="flex-1">
+                    <Label>URL de foto</Label>
+                    <Input value={perfilForm.urlAvatar} onChange={(e) => setPerfilForm({ ...perfilForm, urlAvatar: e.target.value })} placeholder="https://..." />
+                  </div>
                 </div>
-                <div className="flex-1">
-                  <Label>URL de foto</Label>
-                  <Input value={perfilForm.urlAvatar} onChange={(e) => setPerfilForm({ ...perfilForm, urlAvatar: e.target.value })} placeholder="https://..." />
+
+                <div className="mt-5 grid gap-4 md:grid-cols-2">
+                  <div><Label>Nombre completo</Label><Input value={perfilForm.nombreCompleto} onChange={(e) => setPerfilForm({ ...perfilForm, nombreCompleto: e.target.value })} /></div>
+                  <div><Label>Telefono</Label><Input value={perfilForm.telefono} onChange={(e) => setPerfilForm({ ...perfilForm, telefono: e.target.value })} /></div>
                 </div>
-              </div>
 
-              <div className="grid gap-4 md:grid-cols-2">
-                <div><Label>Nombre completo</Label><Input value={perfilForm.nombreCompleto} onChange={(e) => setPerfilForm({ ...perfilForm, nombreCompleto: e.target.value })} /></div>
-                <div><Label>Telefono</Label><Input value={perfilForm.telefono} onChange={(e) => setPerfilForm({ ...perfilForm, telefono: e.target.value })} /></div>
-              </div>
+                <div className="mt-5 flex justify-end">
+                  <span className={`inline-flex ${!perfilTieneCambios ? 'cursor-not-allowed' : ''}`} title={!perfilTieneCambios ? 'Realiza al menos un cambio para guardar' : undefined}>
+                    <BotonPrimario type="submit" disabled={!perfilTieneCambios} className={!perfilTieneCambios ? 'pointer-events-none' : ''}>Guardar cambios</BotonPrimario>
+                  </span>
+                </div>
+              </form>
 
-              <span className={`inline-flex ${!perfilTieneCambios ? 'cursor-not-allowed' : ''}`} title={!perfilTieneCambios ? 'Realiza al menos un cambio para guardar' : undefined}>
-                <BotonPrimario type="submit" disabled={!perfilTieneCambios} className={!perfilTieneCambios ? 'pointer-events-none' : ''}>Guardar cambios</BotonPrimario>
-              </span>
-            </form>
+              <aside className="flex min-h-[240px] flex-col rounded-lg border border-borde bg-fondo p-6">
+                <p className="text-sm font-black text-texto-principal">Perfil actual</p>
+                <div className="mt-8">
+                  <span className="inline-flex w-fit rounded-lg border border-emerald-200 bg-emerald-100 px-3 py-1 text-sm font-bold text-emerald-700">Cliente activo</span>
+                  <p className="mt-8 max-w-[340px] text-sm leading-relaxed text-texto-secundario">
+                    Estas usando tu cuenta como cliente.
+                    <br />
+                    Podes cambiar al perfil asistente cuando necesites gestionar turnos.
+                  </p>
+                </div>
+                <BotonPrimario type="button" onClick={() => setMostrandoCambioPerfil(true)} disabled={activandoPerfil} className="mt-8 w-full">
+                  {usuario.roles.includes('ASISTENTE') ? 'Cambiar a asistente' : 'Activar asistente'}
+                </BotonPrimario>
+              </aside>
+            </div>
           </section>
         )}
 
@@ -1072,11 +1158,22 @@ export default function ClienteDashboard() {
                 <h2 className="text-2xl font-black text-texto-principal">Buscar profesional o servicio</h2>
                 <p className="text-sm text-texto-secundario">Filtra por nombre, palabra clave, rubro y localidad.</p>
               </div>
-              <div className="grid gap-4 xl:grid-cols-4">
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_1fr_auto] xl:items-end">
                 <div><Label>Nombre</Label><Input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Ej: Martina Rios" /></div>
                 <div><Label>Servicio</Label><Input value={rubroServicio} onChange={(e) => setRubroServicio(e.target.value)} placeholder="Ej: barberia, peluqueria" /></div>
                 <div><Label>Localidad</Label><Input value={localidad} onChange={(e) => setLocalidad(e.target.value)} placeholder="Ej: Villa Maipu" /></div>
                 <div><Label>Fecha deseada</Label><Input type="date" value={fechaDeseada} onChange={(e) => setFechaDeseada(e.target.value)} /></div>
+                <BotonSecundario
+                  type="button"
+                  className="h-[52px] whitespace-nowrap"
+                  onClick={() => {
+                    setBusqueda('')
+                    setRubroServicio('')
+                    setLocalidad('')
+                  }}
+                >
+                  Limpiar filtros
+                </BotonSecundario>
               </div>
               <div className="mt-6 grid gap-4">
                 {resultados.map((p) => (
@@ -1136,16 +1233,29 @@ export default function ClienteDashboard() {
             <button
               type="button"
               onClick={() => navigate(`${basePath}/buscar`)}
-              className="mb-6 inline-flex items-center rounded-lg border border-borde bg-white px-4 py-2 text-sm font-bold text-texto-principal hover:bg-primario-claro hover:text-primario"
+              className="mb-6 inline-flex items-center gap-2 rounded-lg border border-borde bg-white px-4 py-2 text-sm font-bold text-texto-principal hover:bg-primario-claro hover:text-primario"
             >
-              Volver
+              <span aria-hidden="true" className="text-lg font-black leading-none">←</span>
+              <span>Volver</span>
             </button>
-            <div className="flex items-start justify-between gap-3 sm:gap-4">
-              <div className="flex min-w-0 items-start gap-3 sm:gap-4">
+            <div className="flex items-center justify-between gap-3 sm:gap-4">
+              <div className="flex min-w-0 items-center gap-4 sm:gap-5">
                 <AvatarProfesional nombre={profesionalDetalle.nombreCompleto} urlAvatar={profesionalDetalle.urlAvatar} />
                 <div className="min-w-0">
                   <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-primario sm:text-xs">Perfil profesional</span>
-                  <h2 className="mt-1 text-2xl font-black leading-tight text-texto-principal sm:text-3xl">{profesionalDetalle.nombreCompleto}</h2>
+                  <h2 className="mt-1 text-xl font-black leading-tight text-texto-principal sm:text-2xl">{profesionalDetalle.nombreCompleto}</h2>
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-sm font-bold">
+                    {resumenResenasProfesional.promedio !== null ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-100 px-2.5 py-1 text-xs text-amber-600 shadow-sm">
+                        <span className="text-xs leading-none">★</span>
+                        {resumenResenasProfesional.promedio.toFixed(1)} / 5.0
+                      </span>
+                    ) : (
+                      <span className="rounded-full border border-borde bg-fondo px-2.5 py-1 text-xs text-texto-secundario">
+                        Sin calificación
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
               <button
@@ -1163,14 +1273,27 @@ export default function ClienteDashboard() {
 
             <section className="mt-8 rounded-[18px] border border-borde bg-fondo p-5">
               <h3 className="text-lg font-black text-texto-principal">Detalles</h3>
-              <div className="mt-5 grid gap-5 sm:grid-cols-2 xl:grid-cols-6">
+              <div className="mt-5 grid gap-5 sm:grid-cols-2 xl:grid-cols-5">
                 <div><span className="text-[11px] font-bold uppercase text-texto-suave">Rubro</span><p className="mt-2 text-sm font-semibold">{profesionalDetalle.especialidad}</p></div>
                 <div><span className="text-[11px] font-bold uppercase text-texto-suave">Telefono</span><p className="mt-2 text-sm font-semibold">{profesionalDetalle.telefono}</p></div>
                 <div><span className="text-[11px] font-bold uppercase text-texto-suave">Mail</span><p className="mt-2 text-sm font-semibold break-all">{profesionalDetalle.email}</p></div>
                 <div><span className="text-[11px] font-bold uppercase text-texto-suave">Localidad</span><p className="mt-2 text-sm font-semibold">{profesionalDetalle.localidad}</p></div>
                 <div><span className="text-[11px] font-bold uppercase text-texto-suave">Direccion</span><p className="mt-2 text-sm font-semibold">{profesionalDetalle.direccion}</p></div>
-                <div><span className="text-[11px] font-bold uppercase text-texto-suave">Valor del turno</span><p className="mt-2 text-sm font-semibold">{formatPrecio(profesionalDetalle.precio)}</p></div>
-                <div className="sm:col-span-2 xl:col-span-6">
+                <div className="sm:col-span-2 xl:col-span-5">
+                  <span className="text-[11px] font-bold uppercase text-texto-suave">Servicios y precios</span>
+                  <div className="mt-3 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                    {serviciosProfesional.map((item) => (
+                      <div key={item.nombre}>
+                        <p className="text-sm font-semibold text-texto-principal">{item.nombre}</p>
+                        <p className="mt-1 text-sm font-black text-primario">{formatPrecio(item.precio)}</p>
+                      </div>
+                    ))}
+                    {serviciosProfesional.length === 0 && (
+                      <span className="text-sm text-texto-secundario">Sin servicios cargados.</span>
+                    )}
+                  </div>
+                </div>
+                <div className="sm:col-span-2 xl:col-span-5">
                   <span className="text-[11px] font-bold uppercase text-texto-suave">Turnos disponibles para:</span>
                   <div className="mt-3 flex items-center gap-2 mb-3">
                     <Input type="date" value={fechaDeseada} onChange={(e) => setFechaDeseada(e.target.value)} className="max-w-[180px]" />
@@ -1189,6 +1312,44 @@ export default function ClienteDashboard() {
                     )}
                   </div>
                 </div>
+              </div>
+            </section>
+
+            <section className="mt-8">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="text-xl font-black text-texto-principal">Reseñas de la Comunidad</h3>
+                {resenasProfesional.length > 2 && (
+                  <button
+                    type="button"
+                    onClick={() => setMostrarTodasResenas(true)}
+                    className="text-sm font-bold text-primario hover:underline"
+                  >
+                    Ver todas las reseñas →
+                  </button>
+                )}
+              </div>
+              <div className="mt-4 grid gap-4 lg:grid-cols-2">
+                {resenasProfesional.slice(0, 2).map((resena, index) => (
+                  <article key={resena.id} className="rounded-2xl border border-borde bg-white p-4 shadow-sm">
+                    <div className="flex items-start gap-3">
+                      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-black ${coloresAvatarResena[index % coloresAvatarResena.length]}`}>
+                        {resena.clienteIniciales}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-black text-texto-principal">{resena.clienteNombre}</p>
+                        <p className="text-sm leading-none text-amber-400">{'★'.repeat(resena.calificacion)}<span className="text-borde">{'★'.repeat(5 - resena.calificacion)}</span></p>
+                      </div>
+                    </div>
+                    <p className="mt-3 line-clamp-3 text-sm leading-6 text-texto-secundario">
+                      {resena.comentario || 'El cliente califico la atencion sin dejar comentario.'}
+                    </p>
+                  </article>
+                ))}
+                {resenasProfesional.length === 0 && (
+                  <p className="rounded-2xl border border-dashed border-borde bg-white p-5 text-sm text-texto-secundario lg:col-span-2">
+                    Este profesional todavia no tiene reseñas.
+                  </p>
+                )}
               </div>
             </section>
 
@@ -1227,8 +1388,18 @@ export default function ClienteDashboard() {
                   <p className="mt-1 text-sm font-black text-texto-principal">{profesionalDetalle.localidad}</p>
                 </div>
                 <div className="rounded-2xl bg-fondo p-4">
-                  <span className="text-[11px] font-bold uppercase text-texto-suave">Valor del turno</span>
-                  <p className="mt-1 text-sm font-black text-texto-principal">{formatPrecio(profesionalDetalle.precio)}</p>
+                  <span className="text-[11px] font-bold uppercase text-texto-suave">Servicios</span>
+                  <div className="mt-2 grid gap-2">
+                    {serviciosProfesional.map((item) => (
+                      <div key={item.nombre} className="flex items-center justify-between gap-3">
+                        <span className="min-w-0 text-sm font-black text-texto-principal">{item.nombre}</span>
+                        <span className="shrink-0 text-sm font-black text-primario">{formatPrecio(item.precio)}</span>
+                      </div>
+                    ))}
+                    {serviciosProfesional.length === 0 && (
+                      <span className="text-sm text-texto-secundario">Sin servicios cargados.</span>
+                    )}
+                  </div>
                 </div>
               </div>
             </aside>
@@ -1241,14 +1412,37 @@ export default function ClienteDashboard() {
                   <div className="mt-6 grid gap-4 xl:grid-cols-2">
                     <div>
                       <Label>Motivo</Label>
-                      <Input value={servicio} onChange={(e) => setServicio(e.target.value)} placeholder="Ej: Consulta inicial" />
+                      <div className="rounded-xl border border-borde bg-white p-2">
+                        <Select value={servicio} onChange={(e) => setServicio(e.target.value)} className="border-0 bg-transparent focus:ring-0">
+                          <option value="">Selecciona un servicio</option>
+                          {serviciosProfesional.map((item) => (
+                            <option key={item.nombre} value={item.nombre}>
+                              {item.nombre}
+                            </option>
+                          ))}
+                        </Select>
+                        <div className="mt-2 rounded-lg bg-fondo px-3 py-2 text-sm">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="font-semibold text-texto-secundario">Seña a pagar del servicio</span>
+                            <span className={`font-black ${servicioSeleccionado ? 'text-primario' : 'text-texto-suave'}`}>
+                              {servicioSeleccionado ? formatPrecio(senaReserva) : '-'}
+                            </span>
+                          </div>
+                          <div className="mt-2 flex items-center justify-between gap-3 border-t border-borde-suave pt-2">
+                            <span className="font-semibold text-texto-secundario">Precio total del servicio</span>
+                            <span className={`font-black ${servicioSeleccionado ? 'text-primario' : 'text-texto-suave'}`}>
+                              {servicioSeleccionado ? formatPrecio(servicioSeleccionado.precio) : 'Selecciona un servicio'}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
                     </div>
                     <div>
                       <Label>Fecha</Label>
                       <Input type="date" value={fechaDeseada} onChange={(e) => setFechaDeseada(e.target.value)} />
                     </div>
                     <div className="xl:col-span-2 rounded-2xl bg-fondo p-4">
-                      <span className="text-xs font-bold uppercase text-texto-secundario">Seleccione un horario para la fecha {fechaDeseada}</span>
+                      <span className="text-xs font-bold uppercase text-texto-secundario">Seleccione un horario</span>
                       <div className="mt-3 flex flex-wrap gap-2">
                         {slotsReservables.map((s) => (
                           <button
@@ -1274,11 +1468,13 @@ export default function ClienteDashboard() {
                       <Textarea rows={4} value={observaciones} onChange={(e) => setObservaciones(e.target.value)} placeholder="Ej: Prefiero recordatorio por WhatsApp." />
                     </div>
                   </div>
-                  <div className="mt-6 flex flex-wrap gap-3">
-                    <BotonPrimario type="submit" className="w-full sm:w-auto" disabled={enviandoReserva || !horarioSeleccionado}>
-                      <IconCheck className="h-5 w-5" />
-                      Registrar turno
-                    </BotonPrimario>
+                  <div className="mt-6 flex flex-wrap justify-end gap-3">
+                    <span className={`w-full sm:w-auto ${reservaIncompleta ? 'cursor-not-allowed' : ''}`} title={reservaIncompleta ? 'Selecciona un servicio y un horario para registrar el turno' : undefined}>
+                      <BotonPrimario type="submit" className={`w-full sm:w-auto ${reservaIncompleta ? 'pointer-events-none' : ''}`} disabled={reservaIncompleta}>
+                        <IconCheck className="h-5 w-5" />
+                        Registrar turno
+                      </BotonPrimario>
+                    </span>
                     <BotonSecundario type="button" onClick={() => verPerfilProfesional(profesionalDetalle)}>
                       Volver al perfil
                     </BotonSecundario>
@@ -1300,19 +1496,23 @@ export default function ClienteDashboard() {
                         <p className="mt-1 font-black text-texto-principal">{servicio}</p>
                       </div>
                       <div>
-                        <span className="text-[11px] font-bold uppercase text-texto-suave">Fecha y horario</span>
-                        <p className="mt-1 font-black text-texto-principal">{fechaDeseada} - {horarioSeleccionado.slice(11, 16)}</p>
+                        <span className="text-[11px] font-bold uppercase text-texto-suave">Fecha</span>
+                        <p className="mt-1 font-black text-texto-principal">{fechaDiaSeleccionado(fechaDeseada)}</p>
+                      </div>
+                      <div>
+                        <span className="text-[11px] font-bold uppercase text-texto-suave">Horario</span>
+                        <p className="mt-1 font-black text-texto-principal">{horarioSeleccionado.slice(11, 16)}</p>
                       </div>
                     </div>
 
-                    <div className="mt-5 rounded-2xl border border-borde bg-white p-4">
-                      <div className="flex items-center justify-between gap-4 text-sm">
-                        <span className="text-texto-secundario">Valor del turno</span>
-                        <strong className="text-texto-principal">{formatPrecio(precioTurno)}</strong>
+                    <div className="mt-6 grid gap-4 xl:grid-cols-2">
+                      <div>
+                        <span className="text-[11px] font-bold uppercase text-texto-suave">Seña a pagar del servicio</span>
+                        <p className="mt-1 font-black text-primario">{formatPrecio(senaReserva)}</p>
                       </div>
-                      <div className="mt-3 flex items-center justify-between gap-4 text-sm">
-                        <span className="text-texto-secundario">Seña requerida 50%</span>
-                        <strong className="text-texto-principal">{formatPrecio(senaReserva)}</strong>
+                      <div>
+                        <span className="text-[11px] font-bold uppercase text-texto-suave">Precio total del servicio</span>
+                        <p className="mt-1 font-black text-primario">{formatPrecio(precioTurno)}</p>
                       </div>
                     </div>
                   </div>
@@ -1358,8 +1558,17 @@ export default function ClienteDashboard() {
                       <IconCheck className="h-5 w-5" />
                       {enviandoReserva ? 'Procesando pago...' : turnoConfirmado ? 'Imprimir comprobante' : 'Confirmar y pagar'}
                     </BotonPrimario>
-                    <BotonSecundario type="button" onClick={() => setMostrarCheckout(false)}>
-                      Volver a editar
+                    <BotonSecundario
+                      type="button"
+                      onClick={() => {
+                        if (turnoConfirmado) {
+                          navigate(`${basePath}/buscar`)
+                        } else {
+                          setMostrarCheckout(false)
+                        }
+                      }}
+                    >
+                      {turnoConfirmado ? 'Buscar otro profesional' : 'Volver a editar'}
                     </BotonSecundario>
                   </div>
                 </>
@@ -1393,12 +1602,207 @@ export default function ClienteDashboard() {
                     <span className="rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-primario">{new Date(n.enviadaEn).toLocaleString('es-PY')}</span>
                   </div>
                   <p className="mt-2 text-sm text-texto-secundario">{n.cuerpo}</p>
+                  {n.recursoTipo === 'RESENA_TURNO' && !n.leida && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => abrirModalResena(n.recursoId)}
+                        className="rounded-lg bg-primario px-4 py-2 text-sm font-black text-white hover:bg-primario-hover"
+                      >
+                        Calificar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => marcarNoAsistio(n.id)}
+                        className="rounded-lg border border-borde bg-white px-4 py-2 text-sm font-black text-texto-principal shadow-sm hover:bg-fondo"
+                      >
+                        No pude asistir
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
           </section>
         )}
       </main>
+
+      {mostrandoCambioPerfil && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
+          <div className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl sm:p-8">
+            <h2 className="text-xl font-black text-texto-principal">
+              {usuario.roles.includes('ASISTENTE') ? 'Cambiar a asistente' : 'Activar asistente'}
+            </h2>
+            <p className="mt-5 text-base leading-7 text-texto-secundario">
+              {usuario.roles.includes('ASISTENTE')
+                ? '¿Estas seguro de cambiar al perfil asistente?'
+                : '¿Estas seguro de activar el perfil asistente?'}
+            </p>
+            <div className="mt-8 flex justify-end gap-3">
+              <BotonSecundario
+                type="button"
+                onClick={() => setMostrandoCambioPerfil(false)}
+                disabled={activandoPerfil}
+                className="h-12 w-28"
+              >
+                Cancelar
+              </BotonSecundario>
+              <BotonPrimario
+                type="button"
+                onClick={irAPerfilAsistente}
+                disabled={activandoPerfil}
+                className="h-12 w-28"
+              >
+                Aceptar
+              </BotonPrimario>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {mostrarTodasResenas && profesionalDetalle && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
+          <section className="max-h-[85vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-2xl font-black text-texto-principal">Todas las reseñas</h2>
+                <p className="mt-1 text-sm text-texto-secundario">{profesionalDetalle.nombreCompleto}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMostrarTodasResenas(false)}
+                className="flex h-10 w-10 items-center justify-center rounded-full text-2xl leading-none text-texto-secundario transition hover:bg-fondo-suave hover:text-texto-principal"
+                aria-label="Cerrar"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="mt-5 grid gap-4 md:grid-cols-2">
+              {resenasProfesional.map((resena, index) => (
+                <article key={resena.id} className="rounded-2xl border border-borde bg-fondo p-4">
+                  <div className="flex items-start gap-3">
+                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-black ${coloresAvatarResena[index % coloresAvatarResena.length]}`}>
+                      {resena.clienteIniciales}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-black text-texto-principal">{resena.clienteNombre}</p>
+                      <p className="text-sm leading-none text-amber-400">{'★'.repeat(resena.calificacion)}<span className="text-borde">{'★'.repeat(5 - resena.calificacion)}</span></p>
+                    </div>
+                  </div>
+                  <p className="mt-3 text-sm leading-6 text-texto-secundario">
+                    {resena.comentario || 'El cliente califico la atencion sin dejar comentario.'}
+                  </p>
+                </article>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {modalResena && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3 sm:p-4">
+          <form onSubmit={enviarResena} className="relative flex max-h-[92vh] w-full max-w-xl flex-col rounded-3xl bg-white p-5 shadow-2xl sm:p-8">
+            <button
+              type="button"
+              onClick={() => setModalResena(null)}
+              className="absolute left-5 top-5 flex h-9 w-9 items-center justify-center rounded-full text-2xl leading-none text-texto-secundario transition hover:bg-fondo-suave hover:text-texto-principal sm:left-6 sm:top-6"
+              aria-label="Cerrar"
+            >
+              ×
+            </button>
+            <div className="mx-auto max-w-md text-center">
+              <p className="text-sm font-black text-texto-principal">Calificar</p>
+              <h2 className="mt-8 text-2xl font-black leading-tight text-texto-principal sm:text-3xl">
+                ¿Cómo fue tu experiencia?
+              </h2>
+              <p className="mt-3 text-base leading-7 text-texto-secundario">
+                Tu opinión ayuda a otros clientes a elegir mejor.
+              </p>
+            </div>
+            <div className="mt-7">
+              <Label>Calificación</Label>
+              <div className="mt-3 grid grid-cols-5 gap-2 sm:flex sm:justify-center sm:gap-3">
+                {[1, 2, 3, 4, 5].map((valor) => (
+                  <button
+                    key={valor}
+                    type="button"
+                    onClick={() => setModalResena({ ...modalResena, calificacion: valor })}
+                    className={`flex h-12 min-w-0 items-center justify-center gap-1 rounded-xl border text-sm font-black transition sm:h-14 sm:w-16 ${
+                      valor <= modalResena.calificacion
+                        ? 'border-amber-300 bg-amber-100 text-amber-500'
+                        : 'border-borde bg-white text-texto-suave'
+                    }`}
+                    aria-label={`${valor} estrellas`}
+                  >
+                    <span className="text-xl leading-none">★</span>
+                    <span>{valor}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-5">
+              <Label>Comentario</Label>
+              <Textarea
+                rows={6}
+                value={modalResena.comentario}
+                onChange={(e) => setModalResena({ ...modalResena, comentario: e.target.value })}
+                placeholder="Contanos como fue tu experiencia..."
+                maxLength={600}
+                className="mt-2 resize-none"
+              />
+            </div>
+
+            <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+              <BotonSecundario type="button" onClick={() => setModalResena(null)} className="w-full sm:w-auto">
+                Cancelar
+              </BotonSecundario>
+              <span
+                className={`inline-flex w-full sm:w-auto ${resenaSinComentario || guardandoResena ? 'cursor-not-allowed' : ''}`}
+                title={resenaSinComentario ? 'Escribí un comentario para enviar la reseña' : undefined}
+              >
+                <BotonPrimario
+                  type="submit"
+                  disabled={guardandoResena || resenaSinComentario}
+                  className={`w-full sm:w-auto ${resenaSinComentario || guardandoResena ? 'pointer-events-none' : ''}`}
+                >
+                  {guardandoResena ? 'Guardando...' : 'Enviar reseña'}
+                </BotonPrimario>
+              </span>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {turnoACancelar && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
+          <div className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl sm:p-8">
+            <h2 className="text-xl font-black text-texto-principal">Cancelar turno</h2>
+            <p className="mt-5 text-base leading-7 text-texto-secundario">
+              ¿Querés cancelar este turno?
+              <br />
+              El turno quedará marcado como cancelado.
+            </p>
+            <div className="mt-8 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setTurnoACancelar(null)}
+                className="rounded-xl border border-borde bg-white px-6 py-3 text-sm font-black text-texto-principal shadow-sm hover:bg-fondo"
+              >
+                Conservar
+              </button>
+              <button
+                type="button"
+                onClick={() => cancelar(turnoACancelar.id)}
+                className="rounded-xl bg-peligro px-6 py-3 text-sm font-black text-white shadow-sm hover:bg-red-600"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div id="toast-container">
         <Toast toast={toast} />
