@@ -37,7 +37,7 @@ import type {
   Turno,
 } from '../../api/types'
 
-type SeccionProfesional = 'agenda' | 'turnos' | 'clientes' | 'asistentes' | 'pagos' | 'historial' | 'perfil' | 'notificaciones'
+type SeccionProfesional = 'agenda' | 'turnos' | 'clientes' | 'asistentes' | 'servicios' | 'pagos' | 'historial' | 'perfil' | 'notificaciones'
 type ConfiguracionAgenda = Agenda['configuraciones'][number]
 type GrupoConfiguracionAgenda = {
   diaSemana: DiaSemana
@@ -50,11 +50,12 @@ type EliminacionDisponibilidadPendiente =
   | { tipo: 'grupo'; grupo: GrupoConfiguracionAgenda }
   | { tipo: 'horario'; configuracion: ConfiguracionAgenda; horario: string }
 
-const seccionesValidas: SeccionProfesional[] = ['agenda', 'turnos', 'asistentes', 'pagos', 'historial', 'perfil', 'notificaciones']
+const seccionesValidas: SeccionProfesional[] = ['agenda', 'turnos', 'asistentes', 'servicios', 'pagos', 'historial', 'perfil', 'notificaciones']
 
 const navItems: Array<{ label: string; seccion: SeccionProfesional | 'dashboard' }> = [
   { label: 'Panel de Control', seccion: 'dashboard' },
   { label: 'Agenda', seccion: 'agenda' },
+  { label: 'Mis Servicios', seccion: 'servicios' },
   { label: 'Turnos', seccion: 'turnos' },
   { label: 'Asistentes', seccion: 'asistentes' },
   { label: 'Pagos', seccion: 'pagos' },
@@ -141,7 +142,7 @@ const fechaCortaDe = (t: { iniciaEn: string }) =>
     year: 'numeric',
   }).replace('.', '')
 
-const fechaDiaSeleccionado = (fechaIso: string) => fechaIso.split('-').reverse().join('-')
+const fechaDiaSeleccionado = (fechaIso: string) => fechaIso.split('-').reverse().join('/')
 
 const slotReservable = (slot: Slot) =>
   slot.disponible && new Date(slot.iniciaEn).getTime() > Date.now()
@@ -1071,20 +1072,14 @@ export default function ProfesionalDashboard() {
               <div className="mt-5 grid gap-4">
                 {turnosProximos.map((t) => (
                   <article key={t.id} className="rounded-2xl border border-borde bg-fondo p-5 shadow-sm">
-                    <div className="flex items-start justify-between gap-4">
-                      <div>
-                        <span className="text-[11px] font-bold uppercase text-texto-suave">Fecha y hora</span>
-                        <p className="mt-1 text-sm font-semibold text-texto-principal">{fechaCortaDe(t)} - {horaDe(t)}</p>
-                      </div>
-                      <span className={`inline-flex rounded-lg border px-3 py-1 text-sm font-bold ${estadoClass[t.estado]}`}>{estadoLabel[t.estado]}</span>
-                    </div>
-                    <div className="mt-5 grid gap-5">
+                    <p className="text-sm font-black text-texto-principal">{fechaCortaDe(t)} - {horaDe(t)}</p>
+                    <div className="mt-5 grid gap-5 sm:grid-cols-2">
                       <div>
                         <span className="text-[11px] font-bold uppercase text-texto-suave">Cliente</span>
                         <p className="mt-1 text-sm font-semibold text-texto-principal">{t.clienteNombre}</p>
                       </div>
                       <div>
-                        <span className="text-[11px] font-bold uppercase text-texto-suave">Motivo</span>
+                        <span className="text-[11px] font-bold uppercase text-texto-suave">Servicio</span>
                         <p className="mt-1 text-sm font-semibold text-texto-principal">{t.notas || 'Sin notas'}</p>
                       </div>
                     </div>
@@ -1193,21 +1188,18 @@ export default function ProfesionalDashboard() {
                   <div className="mt-5 space-y-3">
                     {turnosFechaSeleccionada.length > 0 ? turnosFechaSeleccionada.map((t) => (
                       <article key={t.id} className="rounded-2xl border border-borde bg-white p-5 shadow-sm">
-                        <div className="flex items-start justify-between gap-4">
-                          <div>
-                            <p className="text-xs font-bold uppercase text-texto-suave">Fecha y hora</p>
-                            <p className="mt-1 font-black text-texto-principal">{fechaCortaDe(t)} - {horaDe(t)}</p>
-                          </div>
-                          <span className={`shrink-0 rounded-lg border px-3 py-1 text-sm font-bold ${estadoClass[t.estado]}`}>{estadoLabel[t.estado]}</span>
-                        </div>
-                        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                        <div className="grid gap-4 sm:grid-cols-3">
                           <div>
                             <p className="text-xs font-bold uppercase text-texto-suave">Cliente</p>
                             <p className="mt-1 font-bold text-texto-principal">{t.clienteNombre}</p>
                           </div>
                           <div>
-                            <p className="text-xs font-bold uppercase text-texto-suave">Motivo</p>
+                            <p className="text-xs font-bold uppercase text-texto-suave">Servicio</p>
                             <p className="mt-1 font-bold text-texto-principal">{t.notas || 'Sin notas'}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs font-bold uppercase text-texto-suave">Horario</p>
+                            <p className="mt-1 font-bold text-texto-principal">{horaDe(t)}</p>
                           </div>
                         </div>
                       </article>
@@ -1564,7 +1556,7 @@ export default function ProfesionalDashboard() {
                     <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                       <div>
                         <p className="text-xs font-bold uppercase text-texto-secundario">Fecha</p>
-                        <p className="mt-1 text-sm font-semibold text-texto-principal">{fechaIsoDe(t)}</p>
+                        <p className="mt-1 text-sm font-semibold text-texto-principal">{fechaDiaSeleccionado(fechaIsoDe(t))}</p>
                       </div>
                       <div>
                         <p className="text-xs font-bold uppercase text-texto-secundario">Horario</p>
@@ -1656,7 +1648,7 @@ export default function ProfesionalDashboard() {
                             <div className="grid gap-3 sm:grid-cols-2">
                               <div>
                                 <p className="text-xs font-bold uppercase text-texto-secundario">Fecha</p>
-                                <p className="mt-1 text-sm font-semibold text-texto-principal">{fechaIsoDe(proximoTurno)}</p>
+                                <p className="mt-1 text-sm font-semibold text-texto-principal">{fechaDiaSeleccionado(fechaIsoDe(proximoTurno))}</p>
                               </div>
                               <div>
                                 <p className="text-xs font-bold uppercase text-texto-secundario">Horario</p>
@@ -1676,7 +1668,7 @@ export default function ProfesionalDashboard() {
                               <div className="grid gap-3 sm:grid-cols-2">
                                 <div>
                                   <p className="text-xs font-bold uppercase text-texto-secundario">Fecha</p>
-                                  <p className="mt-1 font-semibold text-texto-principal">{fechaIsoDe(t)}</p>
+                                  <p className="mt-1 font-semibold text-texto-principal">{fechaDiaSeleccionado(fechaIsoDe(t))}</p>
                                 </div>
                                 <div>
                                   <p className="text-xs font-bold uppercase text-texto-secundario">Horario</p>
@@ -1786,7 +1778,7 @@ export default function ProfesionalDashboard() {
                 <h2 className="text-2xl font-black text-texto-principal">Historial de turnos</h2>
                 <p className="text-sm text-texto-secundario">Turnos pasados y actuales de tu agenda.</p>
               </div>
-              <div className="grid gap-3 lg:grid-cols-4 xl:max-w-5xl">
+              <div className="grid gap-3 lg:grid-cols-[minmax(220px,1fr)_minmax(220px,1fr)_minmax(360px,1.3fr)_auto] lg:items-end xl:max-w-5xl">
                 <div>
                   <Label>Mail del cliente</Label>
                   <Input value={filtrosHistorial.clienteEmail} onChange={(e) => setFiltrosHistorial({ ...filtrosHistorial, clienteEmail: e.target.value })} placeholder="cliente@gmail.com" />
@@ -1801,7 +1793,7 @@ export default function ProfesionalDashboard() {
                 </div>
                 <BotonSecundario
                   type="button"
-                  className="self-end whitespace-nowrap"
+                  className="h-[52px] whitespace-nowrap px-8"
                   onClick={() => setFiltrosHistorial({ clienteEmail: '', fecha: '', estado: 'Todos' })}
                 >
                   Limpiar filtros
@@ -1906,72 +1898,6 @@ export default function ProfesionalDashboard() {
                 <div><Label>Rubro</Label><Input value={perfilForm.especialidad} onChange={(e) => setPerfilForm({ ...perfilForm, especialidad: e.target.value })} /></div>
               </div>
 
-              <section className="rounded-xl border border-borde bg-fondo p-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h3 className="text-lg font-black text-texto-principal">Servicios y precios</h3>
-                    <p className="mt-1 text-sm text-texto-secundario">Edita los servicios que ofreces y el precio de cada uno.</p>
-                  </div>
-                  <button
-                    type="button"
-                    className="rounded-lg border border-primario bg-white px-4 py-2 text-sm font-bold text-primario hover:bg-primario-claro"
-                    onClick={() => setPerfilForm({
-                      ...perfilForm,
-                      serviciosConPrecio: [...perfilForm.serviciosConPrecio, { nombre: '', precio: 0 }],
-                    })}
-                  >
-                    Agregar servicio
-                  </button>
-                </div>
-
-                <div className="mt-4 grid gap-3">
-                  {perfilForm.serviciosConPrecio.map((servicio, index) => (
-                    <div key={index} className="grid gap-3 rounded-lg border border-borde bg-white p-3 md:grid-cols-[minmax(0,1fr)_180px_auto] md:items-end">
-                      <div>
-                        <Label>Servicio</Label>
-                        <Input
-                          value={servicio.nombre}
-                          onChange={(e) => {
-                            const servicios = [...perfilForm.serviciosConPrecio]
-                            servicios[index] = { ...servicio, nombre: e.target.value }
-                            setPerfilForm({ ...perfilForm, serviciosConPrecio: servicios })
-                          }}
-                          placeholder="Ej: Corte y barba"
-                        />
-                      </div>
-                      <div>
-                        <Label>Precio</Label>
-                        <Input
-                          type="number"
-                          min="0"
-                          step="1"
-                          value={servicio.precio || ''}
-                          onChange={(e) => {
-                            const servicios = [...perfilForm.serviciosConPrecio]
-                            servicios[index] = { ...servicio, precio: Number(e.target.value) || 0 }
-                            setPerfilForm({ ...perfilForm, serviciosConPrecio: servicios })
-                          }}
-                          placeholder="Ej: 13000"
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        className="h-10 rounded-lg border border-peligro-suave bg-white px-4 text-sm font-bold text-peligro hover:bg-red-50"
-                        onClick={() => setServicioAEliminar({ index, nombre: servicio.nombre.trim() || 'este servicio' })}
-                      >
-                        Eliminar
-                      </button>
-                    </div>
-                  ))}
-
-                  {perfilForm.serviciosConPrecio.length === 0 && (
-                    <p className="rounded-lg border border-dashed border-borde bg-white px-4 py-5 text-sm text-texto-secundario">
-                      Todavia no cargaste servicios. Agrega al menos uno para que los clientes puedan elegirlo al reservar.
-                    </p>
-                  )}
-                </div>
-              </section>
-
               <div className="grid gap-4 lg:grid-cols-2">
                 <div><Label>Localidad</Label><Input value={perfilForm.localidad} onChange={(e) => setPerfilForm({ ...perfilForm, localidad: e.target.value })} placeholder="Ej: Villa Maipu" /></div>
                 <div><Label>Dirección</Label><Input value={perfilForm.direccion} onChange={(e) => setPerfilForm({ ...perfilForm, direccion: e.target.value })} /></div>
@@ -1991,16 +1917,90 @@ export default function ProfesionalDashboard() {
           </section>
         )}
 
+        {seccionActual === 'servicios' && perfil && (
+          <section className="rounded-lg border border-borde-suave bg-white p-6 shadow-sm xl:p-7">
+            <form onSubmit={guardarPerfil} className="space-y-6">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-2xl font-black text-texto-principal">Mis Servicios</h2>
+                  <p className="mt-1 text-sm text-texto-secundario">Edita los servicios que ofreces y el precio de cada uno.</p>
+                </div>
+                <button
+                  type="button"
+                  className="rounded-lg border border-primario bg-white px-4 py-2 text-sm font-bold text-primario hover:bg-primario-claro"
+                  onClick={() => setPerfilForm({
+                    ...perfilForm,
+                    serviciosConPrecio: [...perfilForm.serviciosConPrecio, { nombre: '', precio: 0 }],
+                  })}
+                >
+                  Agregar servicio
+                </button>
+              </div>
+
+              <div className="grid gap-3">
+                {perfilForm.serviciosConPrecio.map((servicio, index) => (
+                  <div key={index} className="grid gap-3 rounded-lg border border-borde bg-fondo p-3 md:grid-cols-[minmax(0,1fr)_180px_auto] md:items-end">
+                    <div>
+                      <Label>Servicio</Label>
+                      <Input
+                        value={servicio.nombre}
+                        onChange={(e) => {
+                          const servicios = [...perfilForm.serviciosConPrecio]
+                          servicios[index] = { ...servicio, nombre: e.target.value }
+                          setPerfilForm({ ...perfilForm, serviciosConPrecio: servicios })
+                        }}
+                        placeholder="Ej: Corte y barba"
+                      />
+                    </div>
+                    <div>
+                      <Label>Precio</Label>
+                      <Input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={servicio.precio || ''}
+                        onChange={(e) => {
+                          const servicios = [...perfilForm.serviciosConPrecio]
+                          servicios[index] = { ...servicio, precio: Number(e.target.value) || 0 }
+                          setPerfilForm({ ...perfilForm, serviciosConPrecio: servicios })
+                        }}
+                        placeholder="Ej: 13000"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      className="h-10 rounded-lg border border-peligro-suave bg-white px-4 text-sm font-bold text-peligro hover:bg-red-50"
+                      onClick={() => setServicioAEliminar({ index, nombre: servicio.nombre.trim() || 'este servicio' })}
+                    >
+                      Eliminar
+                    </button>
+                  </div>
+                ))}
+
+                {perfilForm.serviciosConPrecio.length === 0 && (
+                  <p className="rounded-lg border border-dashed border-borde bg-fondo px-4 py-5 text-sm text-texto-secundario">
+                    Todavia no cargaste servicios. Agrega al menos uno para que los clientes puedan elegirlo al reservar.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex justify-end">
+                <span className={`inline-flex ${!perfilTieneCambios ? 'cursor-not-allowed' : ''}`} title={!perfilTieneCambios ? 'Realiza al menos un cambio para guardar' : undefined}>
+                  <BotonPrimario type="submit" disabled={!perfilTieneCambios} className={!perfilTieneCambios ? 'pointer-events-none' : ''}>Guardar cambios</BotonPrimario>
+                </span>
+              </div>
+            </form>
+          </section>
+        )}
+
         {seccionActual === 'pagos' && (
           <section className="rounded-lg border border-borde-suave bg-white p-6 shadow-sm xl:p-7">
             <h2 className="text-2xl font-black text-texto-principal">Pagos</h2>
-            <p className="mt-1 text-sm text-texto-secundario">Agendify retiene 5% solamente sobre los pagos online realizados por clientes.</p>
-            <div className="mt-5 grid gap-4 md:max-w-md">
-              <article className="rounded-lg border border-borde bg-fondo p-4">
-                <p className="text-xs font-bold uppercase text-texto-secundario">Comision Agendify</p>
-                <p className="mt-2 text-3xl font-black text-texto-principal">5%</p>
-                <p className="mt-1 text-sm text-texto-secundario">Se aplica a cada seña abonada online.</p>
-              </article>
+            <div className="mt-1 flex flex-col gap-1 text-sm text-texto-secundario sm:flex-row sm:items-center sm:justify-between">
+              <p>Agendify tiene comisiones bajas para que tu negocio crezca más.</p>
+              <p className="whitespace-nowrap">
+                Comisión: <span className="text-emerald-600">5%</span>
+              </p>
             </div>
             <div className="mt-5 grid gap-3 md:hidden">
               {pagosTabla.map((p) => (

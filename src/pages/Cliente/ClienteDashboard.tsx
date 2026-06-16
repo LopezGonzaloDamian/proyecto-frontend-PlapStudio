@@ -17,7 +17,7 @@ import {
   reservarTurno,
 } from '../../api/turnos'
 import { getFavoritos, toggleFavorito as toggleFavoritoApi } from '../../api/favoritos'
-import { getNotificaciones, marcarTodasLeidas } from '../../api/notificaciones'
+import { getNotificaciones, marcarLeida, marcarTodasLeidas } from '../../api/notificaciones'
 import { crearResena, getResenasProfesional } from '../../api/resenas'
 import { actualizarUsuario } from '../../api/usuarios'
 import { activarRol } from '../../api/auth'
@@ -65,6 +65,10 @@ const coloresAvatarResena = [
 
 function fechaIsoDe(t: { iniciaEn: string }): string {
   return t.iniciaEn.slice(0, 10)
+}
+
+function fechaDiaSeleccionado(fechaIso: string): string {
+  return fechaIso.split('-').reverse().join('/')
 }
 
 function horaDe(t: { iniciaEn: string }): string {
@@ -638,6 +642,20 @@ export default function ClienteDashboard() {
     }
   }
 
+  const marcarNoAsistio = async (notificacionId: string) => {
+    try {
+      await marcarLeida(notificacionId)
+      setNotificaciones((actuales) =>
+        actuales.map((notificacion) =>
+          notificacion.id === notificacionId ? { ...notificacion, leida: true } : notificacion,
+        ),
+      )
+      showToast('Listo, no se pedira calificar este turno.', 'success')
+    } catch (e) {
+      showToast(extraerError(e), 'error')
+    }
+  }
+
   const cancelar = async (id: string) => {
     try {
       const t = await cancelarTurno(id)
@@ -807,33 +825,31 @@ export default function ClienteDashboard() {
                 <p className="text-sm text-texto-secundario">Profesionales guardados.</p>
                 <div className="mt-5 grid gap-4">
                   {favoritos.map((f) => (
-                    <article key={f.id} className="rounded-2xl border border-borde bg-fondo p-4 shadow-sm">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <h3 className="text-base font-black text-texto-principal">{f.profesional.nombreCompleto}</h3>
-                          <p className="mt-1 text-sm font-semibold text-texto-secundario">{f.profesional.especialidad}</p>
-                        </div>
-                        <button
-                          onClick={() => toggleFavorito(f.profesional.id)}
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-amber-500 transition-colors hover:bg-amber-100"
-                          aria-label={`Quitar ${f.profesional.nombreCompleto} de favoritos`}
-                        >
-                          <IconStar className="h-5 w-5" />
-                        </button>
-                      </div>
-
-                      <div className="mt-4 grid gap-3">
-                        <div>
-                          <span className="text-[11px] font-bold uppercase text-texto-suave">Localidad</span>
-                          <p className="mt-1 text-sm font-semibold text-texto-principal">{f.profesional.localidad}</p>
-                        </div>
-                        <div>
-                          <span className="text-[11px] font-bold uppercase text-texto-suave">Desde</span>
-                          <p className="mt-1 text-sm font-semibold text-texto-principal">{formatPrecio(f.profesional.precio)}</p>
+                    <article key={f.id} className="relative max-w-full overflow-hidden rounded-2xl border border-borde bg-fondo p-4 shadow-sm">
+                      <div className="pr-9">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-primario text-sm font-black text-white shadow-sm">
+                            {f.profesional.urlAvatar ? (
+                              <img src={f.profesional.urlAvatar} alt={f.profesional.nombreCompleto} className="h-full w-full object-cover object-center" />
+                            ) : (
+                              f.profesional.nombreCompleto.split(' ').slice(0, 2).map((parte) => parte[0]).join('').toUpperCase()
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <h3 className="truncate text-base font-black text-texto-principal">{f.profesional.nombreCompleto}</h3>
+                            <p className="mt-1 truncate text-sm font-semibold text-texto-secundario">{f.profesional.especialidad}</p>
+                          </div>
                         </div>
                       </div>
+                      <button
+                        onClick={() => toggleFavorito(f.profesional.id)}
+                        className="absolute right-3 top-3 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-amber-500 transition-colors hover:bg-amber-100"
+                        aria-label={`Quitar ${f.profesional.nombreCompleto} de favoritos`}
+                      >
+                        <IconStar className="h-5 w-5" />
+                      </button>
 
-                      <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+                      <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
                         <button type="button" onClick={() => verPerfilProfesional(f.profesional)} className="text-sm font-bold text-texto-secundario hover:text-primario">
                           Ver perfil
                         </button>
@@ -947,27 +963,24 @@ export default function ClienteDashboard() {
                   <div className="flex items-center justify-between gap-4">
                     <div>
                       <p className="text-xs font-bold uppercase tracking-[0.12em] text-texto-secundario">Dia seleccionado</p>
-                      <h3 className="mt-1 text-2xl font-black text-texto-principal">{fechaCalendario}</h3>
+                      <h3 className="mt-1 text-2xl font-black text-texto-principal">{fechaDiaSeleccionado(fechaCalendario)}</h3>
                     </div>
                   </div>
                   <div className="mt-5 space-y-3">
                     {turnosFechaSeleccionada.length > 0 ? turnosFechaSeleccionada.map((t) => (
-                      <div key={t.id} className="rounded-2xl border border-borde bg-white p-5 shadow-sm">
-                        <div className="flex items-start justify-between gap-4">
-                          <div>
-                            <span className="text-[11px] font-bold uppercase text-texto-suave">Fecha y hora</span>
-                            <p className="mt-1 text-sm font-semibold text-texto-principal">{fechaCortaDe(t)} - {horaDe(t)}</p>
-                          </div>
-                          <span className={`inline-flex rounded-lg border px-3 py-1 text-sm font-bold ${estadoClass[t.estado]}`}>{estadoLabel[t.estado]}</span>
-                        </div>
-                        <div className="mt-5 space-y-4">
+                      <div key={t.id} className="rounded-2xl border border-borde bg-white p-4 shadow-sm">
+                        <div className="grid gap-4 sm:grid-cols-3">
                           <div>
                             <span className="text-[11px] font-bold uppercase text-texto-suave">Profesional</span>
                             <p className="mt-1 text-sm font-semibold text-texto-principal">{t.profesionalNombre}</p>
                           </div>
                           <div>
-                            <span className="text-[11px] font-bold uppercase text-texto-suave">Motivo</span>
+                            <span className="text-[11px] font-bold uppercase text-texto-suave">Servicio</span>
                             <p className="mt-1 text-sm font-semibold text-texto-principal">{t.notas || t.agendaNombre}</p>
+                          </div>
+                          <div>
+                            <span className="text-[11px] font-bold uppercase text-texto-suave">Horario</span>
+                            <p className="mt-1 text-sm font-semibold text-texto-principal">{horaDe(t)}</p>
                           </div>
                         </div>
                       </div>
@@ -991,29 +1004,21 @@ export default function ClienteDashboard() {
                     </div>
                   )}
                   {turnosProximos.map((t) => (
-                    <div key={t.id} className="rounded-2xl border border-borde bg-fondo p-5">
-                      <div className="flex items-start justify-between gap-4">
-                        <div>
-                          <p className="text-xs font-bold uppercase text-texto-secundario">Fecha y hora</p>
-                          <p className="mt-2 text-sm font-semibold text-texto-principal">{fechaCortaDe(t)} - {horaDe(t)}</p>
-                        </div>
-                        <span className={`rounded-lg border px-2.5 py-1 text-xs font-bold ${estadoClass[t.estado]}`}>{estadoLabel[t.estado]}</span>
+                    <div key={t.id} className="rounded-2xl border border-borde bg-fondo p-4">
+                      <div>
+                        <p className="text-sm font-black text-texto-principal">{fechaCortaDe(t)} · {horaDe(t)}</p>
                       </div>
-                      <div className="mt-5 grid gap-5">
+                      <div className="mt-4 grid gap-4">
                         <div>
                           <p className="text-xs font-bold uppercase text-texto-secundario">Profesional</p>
-                          <p className="mt-2 text-sm font-semibold text-texto-principal">{t.profesionalNombre}</p>
+                          <p className="mt-1 text-sm font-semibold text-texto-principal">{t.profesionalNombre}</p>
                         </div>
                         <div>
                           <p className="text-xs font-bold uppercase text-texto-secundario">Servicio</p>
-                          <p className="mt-2 text-sm font-semibold text-texto-principal">{t.notas || t.agendaNombre}</p>
-                        </div>
-                        <div>
-                          <p className="text-xs font-bold uppercase text-texto-secundario">Monto</p>
-                          <p className="mt-2 text-sm font-semibold text-texto-principal">{t.pago ? formatPrecio(t.pago.monto) : '-'}</p>
+                          <p className="mt-1 text-sm font-semibold text-texto-principal">{t.notas || t.agendaNombre}</p>
                         </div>
                       </div>
-                      <div className="mt-6 flex justify-end">
+                      <div className="mt-5 flex justify-end">
                         <button onClick={() => setTurnoACancelar(t)} className="rounded-lg border border-peligro-suave bg-white px-4 py-2 text-xs font-bold text-peligro hover:bg-peligro-suave">Cancelar turno</button>
                       </div>
                     </div>
@@ -1053,7 +1058,7 @@ export default function ClienteDashboard() {
                     <option value="CANCELADO">Cancelado</option>
                   </Select>
                 </div>
-                <BotonSecundario type="button" className="self-end" onClick={() => setFiltrosHistorial({ profesional: 'Todos', fecha: '', estado: 'Todos' })}>
+                <BotonSecundario type="button" className="h-[52px] w-fit self-end justify-self-start whitespace-nowrap px-8" onClick={() => setFiltrosHistorial({ profesional: 'Todos', fecha: '', estado: 'Todos' })}>
                   Limpiar filtros
                 </BotonSecundario>
               </div>
@@ -1276,11 +1281,11 @@ export default function ClienteDashboard() {
                 <div><span className="text-[11px] font-bold uppercase text-texto-suave">Direccion</span><p className="mt-2 text-sm font-semibold">{profesionalDetalle.direccion}</p></div>
                 <div className="sm:col-span-2 xl:col-span-5">
                   <span className="text-[11px] font-bold uppercase text-texto-suave">Servicios y precios</span>
-                  <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="mt-3 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
                     {serviciosProfesional.map((item) => (
-                      <div key={item.nombre} className="flex items-center justify-between gap-3 rounded-xl border border-borde bg-white px-3 py-2">
-                        <span className="min-w-0 text-sm font-semibold text-texto-principal">{item.nombre}</span>
-                        <span className="shrink-0 text-sm font-black text-primario">{formatPrecio(item.precio)}</span>
+                      <div key={item.nombre}>
+                        <p className="text-sm font-semibold text-texto-principal">{item.nombre}</p>
+                        <p className="mt-1 text-sm font-black text-primario">{formatPrecio(item.precio)}</p>
                       </div>
                     ))}
                     {serviciosProfesional.length === 0 && (
@@ -1383,11 +1388,11 @@ export default function ClienteDashboard() {
                   <p className="mt-1 text-sm font-black text-texto-principal">{profesionalDetalle.localidad}</p>
                 </div>
                 <div className="rounded-2xl bg-fondo p-4">
-                  <span className="text-[11px] font-bold uppercase text-texto-suave">Servicios y precios</span>
+                  <span className="text-[11px] font-bold uppercase text-texto-suave">Servicios</span>
                   <div className="mt-2 grid gap-2">
                     {serviciosProfesional.map((item) => (
-                      <div key={item.nombre} className="flex items-center justify-between gap-3 rounded-lg border border-borde bg-white px-3 py-2">
-                        <span className="min-w-0 text-sm font-semibold text-texto-principal">{item.nombre}</span>
+                      <div key={item.nombre} className="flex items-center justify-between gap-3">
+                        <span className="min-w-0 text-sm font-black text-texto-principal">{item.nombre}</span>
                         <span className="shrink-0 text-sm font-black text-primario">{formatPrecio(item.precio)}</span>
                       </div>
                     ))}
@@ -1418,15 +1423,15 @@ export default function ClienteDashboard() {
                         </Select>
                         <div className="mt-2 rounded-lg bg-fondo px-3 py-2 text-sm">
                           <div className="flex items-center justify-between gap-3">
-                            <span className="font-semibold text-texto-secundario">Precio del servicio</span>
+                            <span className="font-semibold text-texto-secundario">Seña a pagar del servicio</span>
                             <span className={`font-black ${servicioSeleccionado ? 'text-primario' : 'text-texto-suave'}`}>
-                              {servicioSeleccionado ? formatPrecio(servicioSeleccionado.precio) : 'Selecciona un servicio'}
+                              {servicioSeleccionado ? formatPrecio(senaReserva) : '-'}
                             </span>
                           </div>
                           <div className="mt-2 flex items-center justify-between gap-3 border-t border-borde-suave pt-2">
-                            <span className="font-semibold text-texto-secundario">Seña a pagar</span>
+                            <span className="font-semibold text-texto-secundario">Precio total del servicio</span>
                             <span className={`font-black ${servicioSeleccionado ? 'text-primario' : 'text-texto-suave'}`}>
-                              {servicioSeleccionado ? formatPrecio(senaReserva) : '-'}
+                              {servicioSeleccionado ? formatPrecio(servicioSeleccionado.precio) : 'Selecciona un servicio'}
                             </span>
                           </div>
                         </div>
@@ -1491,19 +1496,23 @@ export default function ClienteDashboard() {
                         <p className="mt-1 font-black text-texto-principal">{servicio}</p>
                       </div>
                       <div>
-                        <span className="text-[11px] font-bold uppercase text-texto-suave">Fecha y horario</span>
-                        <p className="mt-1 font-black text-texto-principal">{fechaDeseada} - {horarioSeleccionado.slice(11, 16)}</p>
+                        <span className="text-[11px] font-bold uppercase text-texto-suave">Fecha</span>
+                        <p className="mt-1 font-black text-texto-principal">{fechaDiaSeleccionado(fechaDeseada)}</p>
+                      </div>
+                      <div>
+                        <span className="text-[11px] font-bold uppercase text-texto-suave">Horario</span>
+                        <p className="mt-1 font-black text-texto-principal">{horarioSeleccionado.slice(11, 16)}</p>
                       </div>
                     </div>
 
-                    <div className="mt-5 rounded-2xl border border-borde bg-white p-4">
-                      <div className="flex items-center justify-between gap-4 text-sm">
-                        <span className="text-texto-secundario">Valor del turno</span>
-                        <strong className="text-texto-principal">{formatPrecio(precioTurno)}</strong>
+                    <div className="mt-6 grid gap-4 xl:grid-cols-2">
+                      <div>
+                        <span className="text-[11px] font-bold uppercase text-texto-suave">Seña a pagar del servicio</span>
+                        <p className="mt-1 font-black text-primario">{formatPrecio(senaReserva)}</p>
                       </div>
-                      <div className="mt-3 flex items-center justify-between gap-4 text-sm">
-                        <span className="text-texto-secundario">Seña requerida 50%</span>
-                        <strong className="text-texto-principal">{formatPrecio(senaReserva)}</strong>
+                      <div>
+                        <span className="text-[11px] font-bold uppercase text-texto-suave">Precio total del servicio</span>
+                        <p className="mt-1 font-black text-primario">{formatPrecio(precioTurno)}</p>
                       </div>
                     </div>
                   </div>
@@ -1594,13 +1603,22 @@ export default function ClienteDashboard() {
                   </div>
                   <p className="mt-2 text-sm text-texto-secundario">{n.cuerpo}</p>
                   {n.recursoTipo === 'RESENA_TURNO' && !n.leida && (
-                    <button
-                      type="button"
-                      onClick={() => abrirModalResena(n.recursoId)}
-                      className="mt-3 rounded-lg bg-primario px-4 py-2 text-sm font-black text-white hover:bg-primario-hover"
-                    >
-                      Calificar
-                    </button>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => abrirModalResena(n.recursoId)}
+                        className="rounded-lg bg-primario px-4 py-2 text-sm font-black text-white hover:bg-primario-hover"
+                      >
+                        Calificar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => marcarNoAsistio(n.id)}
+                        className="rounded-lg border border-borde bg-white px-4 py-2 text-sm font-black text-texto-principal shadow-sm hover:bg-fondo"
+                      >
+                        No pude asistir
+                      </button>
+                    </div>
                   )}
                 </div>
               ))}
