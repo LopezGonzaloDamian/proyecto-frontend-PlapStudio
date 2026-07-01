@@ -95,7 +95,7 @@ function LoginPanel({ onCrearCuenta }: { onCrearCuenta: () => void }) {
             className={`w-full rounded-full px-5 py-4 text-base font-semibold text-white transition-all ${
               puedeIngresar
                 ? 'bg-primario hover:bg-primario-hover'
-                : 'pointer-events-none bg-[#78B5F7]'
+                : 'pointer-events-none bg-primario-suave-hover text-primario-oscuro'
             }`}
           >
             {enviando ? 'Ingresando...' : 'Iniciar sesión'}
@@ -107,7 +107,7 @@ function LoginPanel({ onCrearCuenta }: { onCrearCuenta: () => void }) {
         href="https://youtu.be/KoM1j1R6EAo?si=S2A3VQy-RjxBI-cO"
         target="_blank"
         rel="noreferrer"
-        className="mx-auto mt-7 block text-center text-base font-semibold text-[#111827] hover:text-primario"
+        className="mx-auto mt-7 block text-center text-base font-semibold text-texto-principal hover:text-primario"
       >
         ¿Olvidaste tu contraseña?
       </a>
@@ -222,7 +222,7 @@ export default function LoginPage() {
   return (
     <main className="min-h-screen bg-white text-texto-principal">
       <div className="grid min-h-screen lg:grid-cols-[1.15fr_0.85fr]">
-        <section className="relative hidden overflow-hidden bg-gradient-to-br from-[#111827] via-primario to-[#0F5EC7] px-6 py-8 text-white lg:block lg:px-6 xl:px-8">
+        <section className="relative hidden overflow-hidden bg-gradient-to-br from-[#17201C] via-primario to-[#C47A3B] px-6 py-8 text-white lg:block lg:px-6 xl:px-8">
           <div className="relative z-10 flex h-full flex-col">
             <div className="flex items-center gap-3">
               <span className="flex h-12 w-12 items-center justify-center rounded-lg bg-white/15 ring-1 ring-white/25">

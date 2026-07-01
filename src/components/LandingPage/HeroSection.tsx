@@ -108,7 +108,7 @@ export default function HeroSection() {
   return (
     <section
       id="inicio"
-      className="pt-16 min-h-screen bg-linear-to-br from-primario via-primario-hover to-primario-oscuro flex items-center overflow-hidden relative"
+      className="pt-16 min-h-screen bg-linear-to-br from-[#17201C] via-primario to-acento flex items-center overflow-hidden relative"
     >
       {/* Decorative blobs */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
