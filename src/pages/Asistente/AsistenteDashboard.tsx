@@ -908,14 +908,14 @@ export default function AsistenteDashboard() {
 
   return (
     <div className="min-h-screen bg-fondo text-texto-principal">
-      <header className="sticky top-0 z-40 border-b border-[#BBD7FF] bg-[#EAF2FF]/95 text-[#111827] shadow-sm backdrop-blur-md">
+      <header className="sticky top-0 z-40 border-b border-borde bg-white/95 text-texto-principal shadow-sm backdrop-blur-md">
         <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 xl:px-10">
           <Link to="/asistente" className="flex min-w-0 items-center gap-2">
             <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primario text-white">
               <IconCalendar className="h-5 w-5" />
             </span>
             <span className="flex flex-col leading-tight">
-              <span className="text-xl font-black text-[#111827]">Agendify</span>
+              <span className="text-xl font-black text-texto-principal">Agendify</span>
               <span className="text-xs font-bold uppercase tracking-[0.12em] text-texto-secundario">Asistente</span>
             </span>
           </Link>
@@ -928,7 +928,7 @@ export default function AsistenteDashboard() {
                   to={pathDeSeccion(item)}
                   end={item.seccion === 'dashboard'}
                   className={({ isActive }) =>
-                    `${visibleEnMobile ? 'flex' : 'hidden lg:flex'} shrink-0 rounded-lg px-3 py-2 ${isActive ? 'bg-primario text-white' : 'hover:bg-white hover:text-primario'}`
+                    `${visibleEnMobile ? 'flex' : 'hidden lg:flex'} shrink-0 rounded-lg px-3 py-2 ${isActive ? 'bg-primario text-white' : 'hover:bg-primario-claro hover:text-primario'}`
                   }
                 >
                   {item.label}
@@ -937,7 +937,7 @@ export default function AsistenteDashboard() {
             })}
           </nav>
           <div ref={menuUsuarioRef} className="relative">
-            <button onClick={() => setMenuUsuarioAbierto((v) => !v)} className="flex items-center gap-3 rounded-full border border-[#BBD7FF] bg-[#F3F7FF] px-2 py-1.5 shadow-sm hover:bg-white">
+            <button onClick={() => setMenuUsuarioAbierto((v) => !v)} className="flex items-center gap-3 rounded-full border border-borde bg-white px-2 py-1.5 shadow-sm hover:bg-primario-claro">
               <span className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-primario text-sm font-black text-white">
                 {usuario.urlAvatar ? (
                   <img src={usuario.urlAvatar} alt={usuario.nombreCompleto} className="h-full w-full object-cover" />
@@ -2153,4 +2153,3 @@ export default function AsistenteDashboard() {
     </div>
   )
 }
-

@@ -9,6 +9,7 @@ const productoItems = [
   { label: 'Asociacion de asistente', href: '/landing#asociacion-asistente', description: 'Trabajo colaborativo con roles claros.', icon: 'AA' },
   { label: 'Notificaciones', href: '/landing#notificaciones', description: 'Recordatorios y avisos importantes.', icon: 'NT' },
   { label: 'Chatbot Agendify', href: '/landing#chatbot-agendify', description: 'Ayuda guiada dentro de la plataforma.', icon: 'CB' },
+  { label: 'Automatizaciones con IA', href: '/landing#automatizaciones-ia', description: 'Flujos con IA para tu negocio.', icon: 'IA' },
 ]
 
 const soluciones = [

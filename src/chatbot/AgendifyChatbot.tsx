@@ -377,7 +377,7 @@ export default function AgendifyChatbot() {
                     className={`max-w-[315px] rounded-[22px] px-4 py-3 text-[15px] leading-8 shadow-sm ${
                       message.role === 'assistant'
                         ? 'chatbot-assistant-bubble rounded-bl-md bg-fondo text-texto-principal'
-                        : 'rounded-br-md bg-[#1877F2] text-white'
+                        : 'rounded-br-md bg-primario text-white'
                     }`}
                   >
                     {message.content}
@@ -399,7 +399,7 @@ export default function AgendifyChatbot() {
                                   type="button"
                                   disabled={isLoading}
                                   onClick={() => void sendMenuAction(option)}
-                                  className="flex-1 rounded-2xl border border-[#9fd3ff] bg-[#eaf6ff] px-4 py-3 text-center text-sm font-semibold text-[#1570ff] shadow-[0_6px_18px_rgba(21,112,255,0.12)] transition-all hover:border-[#6db6ff] hover:bg-[#dff1ff] disabled:cursor-not-allowed disabled:opacity-60"
+                                  className="flex-1 rounded-2xl border border-primario-suave-hover bg-primario-claro px-4 py-3 text-center text-sm font-semibold text-primario shadow-[0_6px_18px_rgba(15,118,110,0.12)] transition-all hover:border-primario hover:bg-primario-suave disabled:cursor-not-allowed disabled:opacity-60"
                                 >
                                   {option.label}
                                 </button>
@@ -417,7 +417,7 @@ export default function AgendifyChatbot() {
                                     type="button"
                                     disabled={isLoading}
                                     onClick={() => void sendMenuAction(option)}
-                                    className="rounded-2xl border border-[#d8e5ff] bg-white px-4 py-3 text-left text-sm font-medium text-texto-principal shadow-[0_6px_18px_rgba(21,34,66,0.06)] transition-all hover:border-[#92bbff] hover:bg-[#f6f9ff] disabled:cursor-not-allowed disabled:opacity-60"
+                                    className="rounded-2xl border border-borde bg-white px-4 py-3 text-left text-sm font-medium text-texto-principal shadow-[0_6px_18px_rgba(23,32,28,0.06)] transition-all hover:border-primario-suave-hover hover:bg-primario-claro disabled:cursor-not-allowed disabled:opacity-60"
                                   >
                                     {option.label}
                                   </button>
@@ -473,7 +473,7 @@ export default function AgendifyChatbot() {
           <div className="border-t border-borde-suave bg-white px-4 py-4">
             <form
               onSubmit={handleSubmit}
-              className="chatbot-input-shell rounded-[22px] border-2 border-[#1570ff] bg-white px-4 py-4 shadow-[0_8px_24px_rgba(21,112,255,0.08)]"
+              className="chatbot-input-shell rounded-[22px] border-2 border-primario bg-white px-4 py-4 shadow-[0_8px_24px_rgba(15,118,110,0.12)]"
             >
               <div className="flex items-center gap-3">
                 <input
@@ -487,7 +487,7 @@ export default function AgendifyChatbot() {
                 <button
                   type="submit"
                   disabled={!draft.trim() || isLoading}
-                  className="flex h-10 w-10 items-center justify-center rounded-full bg-[#ececef] text-white transition-all enabled:bg-[#56b6ff] enabled:hover:scale-[1.02] enabled:hover:bg-[#35a8ff] disabled:cursor-not-allowed disabled:opacity-60"
+                  className="flex h-10 w-10 items-center justify-center rounded-full bg-borde text-white transition-all enabled:bg-primario enabled:hover:scale-[1.02] enabled:hover:bg-primario-hover disabled:cursor-not-allowed disabled:opacity-60"
                   aria-label="Enviar mensaje"
                 >
                   <IconChatSend className="h-4 w-4" />
@@ -501,7 +501,7 @@ export default function AgendifyChatbot() {
       <button
         type="button"
         onClick={() => setOpen((currentOpen) => !currentOpen)}
-        className="chatbot-trigger fixed bottom-4 right-4 z-[69] flex h-12 w-12 items-center justify-center rounded-full bg-[#1570ff] text-white shadow-[0_14px_34px_rgba(21,112,255,0.28)] transition-transform hover:scale-105 sm:bottom-5 sm:right-6 sm:h-14 sm:w-14 sm:shadow-[0_18px_42px_rgba(21,112,255,0.32)]"
+        className="chatbot-trigger fixed bottom-4 right-4 z-[69] flex h-12 w-12 items-center justify-center rounded-full bg-primario text-white shadow-[0_14px_34px_rgba(15,118,110,0.28)] transition-transform hover:scale-105 sm:bottom-5 sm:right-6 sm:h-14 sm:w-14 sm:shadow-[0_18px_42px_rgba(15,118,110,0.32)]"
         aria-label="Abrir chatbot de Agendify"
       >
         {open ? <IconChatChevron className="h-5 w-5" /> : <IconChatMessage className="h-6 w-6" />}
