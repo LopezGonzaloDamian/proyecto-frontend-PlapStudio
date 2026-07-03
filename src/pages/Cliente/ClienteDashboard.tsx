@@ -422,6 +422,9 @@ export default function ClienteDashboard() {
   useEffect(() => {
     if (!idProfesional) return
     if (seccionActual !== 'profesional' && seccionActual !== 'reservar') return
+    setMostrarCheckout(false)
+    setTurnoConfirmado(null)
+    setObservaciones('')
     void getProfesional(Number(idProfesional))
       .then((p) => {
         setProfesionalDetalle(p)
