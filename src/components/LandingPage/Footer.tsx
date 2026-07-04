@@ -45,7 +45,7 @@ function FooterLink({ label, to, live }: { label: string; to: string; live: bool
 
 export default function Footer() {
   return (
-    <footer className="bg-[#172847] text-white">
+    <footer className="bg-[#17201C] text-white">
       <div className="mx-auto max-w-[1380px] px-5 py-14 lg:px-8">
         <div className="grid gap-10 border-b border-white/10 pb-10 lg:grid-cols-[1.2fr_0.7fr_0.7fr_0.7fr]">
           <div className="max-w-sm">

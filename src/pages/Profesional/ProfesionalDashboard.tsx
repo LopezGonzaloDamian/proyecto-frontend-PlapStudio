@@ -990,7 +990,7 @@ export default function ProfesionalDashboard() {
 
   return (
     <div className="min-h-screen bg-fondo text-texto-principal">
-      <header className="sticky top-0 z-40 border-b border-[#0F5EC7] bg-primario text-white shadow-sm">
+      <header className="sticky top-0 z-40 border-b border-primario-hover bg-primario text-white shadow-sm">
         <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 xl:px-10">
           <Link to="/profesional" className="flex min-w-0 items-center gap-2">
             <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/15 text-white ring-1 ring-white/25">
@@ -2355,5 +2355,4 @@ export default function ProfesionalDashboard() {
     </div>
   )
 }
-
 

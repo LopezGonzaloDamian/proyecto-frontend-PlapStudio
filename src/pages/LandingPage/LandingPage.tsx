@@ -4,11 +4,189 @@ import AccessChoiceModal from '../../components/LandingPage/AccessChoiceModal'
 import { IconCheck } from '../../components/LandingPage/Icons'
 import { IconChatBack, IconChatChevron, IconChatClose, IconChatRefresh, IconChatSend } from '../../chatbot/ChatbotIcons'
 
-function SectionEyebrow({ children }: { children: string }) {
+function LandingVisual({ label, accent }: { label: string; accent: 'blue' | 'gray' }) {
+  const normalized = label.toLowerCase()
+  const isHero = normalized.includes('visual principal')
+  const isBooking = normalized.includes('reserva')
+  const isAgenda = normalized.includes('agenda')
+  const isAssistant = normalized.includes('asistente')
+  const isNotification = normalized.includes('notificaciones')
+  const isAutomation = normalized.includes('automatizaciones') || normalized.includes('ia')
+  const dark = accent === 'blue'
+
+  if (isHero || isBooking) {
+    return (
+      <div className="grid gap-4 lg:grid-cols-[0.82fr_1fr] lg:items-center">
+        <div className={`rounded-[24px] border p-4 shadow-xl ${dark ? 'border-white/18 bg-white/14 text-white' : 'border-borde bg-white text-texto-principal'}`}>
+          <div className="flex items-center justify-between">
+            <span className={`text-[11px] font-black uppercase tracking-[0.16em] ${dark ? 'text-white/72' : 'text-texto-suave'}`}>Reserva</span>
+            <span className="rounded-full bg-confirmacion px-3 py-1 text-[11px] font-black text-white">Confirmado</span>
+          </div>
+          <div className="mt-5 rounded-[20px] bg-white p-4 text-texto-principal">
+            <p className="text-sm font-black">Corte + barba</p>
+            <p className="mt-1 text-xs font-semibold text-texto-secundario">Hoy · 10:30</p>
+            <div className="mt-4 grid grid-cols-3 gap-2">
+              {['10:00', '10:30', '11:00'].map((slot) => (
+                <span key={slot} className={`rounded-lg px-2 py-2 text-center text-xs font-black ${slot === '10:30' ? 'bg-primario text-white' : 'bg-fondo text-texto-secundario'}`}>
+                  {slot}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className={`rounded-[28px] border p-4 ${dark ? 'border-white/16 bg-white/10' : 'border-borde bg-white/80'}`}>
+          <div className="grid grid-cols-7 gap-2">
+            {['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((day, index) => (
+              <span key={`${day}-${index}`} className={`text-center text-[11px] font-black ${dark ? 'text-white/68' : 'text-texto-suave'}`}>{day}</span>
+            ))}
+            {Array.from({ length: 28 }).map((_, index) => {
+              const active = [8, 13, 19].includes(index)
+              return (
+                <span key={index} className={`flex aspect-square items-center justify-center rounded-xl text-xs font-black ${active ? 'bg-acento text-white' : dark ? 'bg-white/10 text-white/72' : 'bg-fondo text-texto-secundario'}`}>
+                  {index + 1}
+                </span>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (isAgenda) {
+    return (
+      <div className="grid gap-4">
+        <div className={`rounded-[24px] border p-4 ${dark ? 'border-white/18 bg-white/12 text-white' : 'border-borde bg-white text-texto-principal'}`}>
+          <div className="flex items-center justify-between">
+            <p className="font-card-title text-lg font-black">Agenda semanal</p>
+            <span className="rounded-full bg-primario px-3 py-1 text-xs font-black text-white">Activa</span>
+          </div>
+          <div className="mt-5 grid gap-3">
+            {[
+              ['09:00', 'Ana Garcia', 'Nutricion'],
+              ['11:30', 'Carlos Lopez', 'Barberia'],
+              ['17:00', 'Lucia Peralta', 'Manicura'],
+            ].map(([time, name, service]) => (
+              <div key={time} className="grid grid-cols-[4rem_1fr] gap-3 rounded-2xl bg-white p-3 text-texto-principal shadow-sm">
+                <span className="rounded-xl bg-primario-claro px-3 py-2 text-center text-sm font-black text-primario">{time}</span>
+                <div>
+                  <p className="text-sm font-black">{name}</p>
+                  <p className="text-xs font-semibold text-texto-secundario">{service}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (isAssistant) {
+    return (
+      <div className="grid gap-4 sm:grid-cols-[0.9fr_1.1fr]">
+        <div className={`rounded-[24px] border p-4 ${dark ? 'border-white/18 bg-white/12' : 'border-borde bg-white'}`}>
+          <p className={`text-xs font-black uppercase tracking-[0.16em] ${dark ? 'text-white/72' : 'text-texto-suave'}`}>Equipo</p>
+          <div className="mt-5 flex -space-x-3">
+            {['MP', 'AR', 'LV'].map((initials, index) => (
+              <span key={initials} className={`flex h-14 w-14 items-center justify-center rounded-full border-4 text-sm font-black ${index === 0 ? 'border-white bg-primario text-white' : 'border-white bg-acento text-white'}`}>
+                {initials}
+              </span>
+            ))}
+          </div>
+          <p className={`mt-5 text-sm font-bold ${dark ? 'text-white' : 'text-texto-principal'}`}>Permisos definidos para cada rol.</p>
+        </div>
+        <div className={`rounded-[24px] border p-4 ${dark ? 'border-white/18 bg-white/12' : 'border-borde bg-white'}`}>
+          {['Crear turnos', 'Modificar agenda', 'Enviar avisos'].map((item) => (
+            <div key={item} className="mb-3 flex items-center gap-3 rounded-2xl bg-white p-3 text-texto-principal last:mb-0">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-confirmacion text-white">
+                <IconCheck className="h-4 w-4" />
+              </span>
+              <span className="text-sm font-black">{item}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  if (isNotification) {
+    return (
+      <div className="grid gap-4">
+        {[
+          ['Email enviado', 'Confirmacion de turno', 'bg-primario'],
+          ['Recordatorio', 'Falta 1 hora para tu reserva', 'bg-acento'],
+          ['Cambio registrado', 'Agenda actualizada correctamente', 'bg-confirmacion'],
+        ].map(([title, description, color]) => (
+          <div key={title} className="flex items-center gap-4 rounded-[22px] border border-borde bg-white p-4 text-texto-principal shadow-sm">
+            <span className={`flex h-12 w-12 items-center justify-center rounded-2xl ${color} text-white`}>
+              <IconCheck className="h-5 w-5" />
+            </span>
+            <div>
+              <p className="text-sm font-black">{title}</p>
+              <p className="mt-1 text-xs font-semibold text-texto-secundario">{description}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+    )
+  }
+
+  if (isAutomation) {
+    const nodes = [
+      ['Turno', 'bg-primario'],
+      ['IA', 'bg-acento'],
+      ['Email', 'bg-confirmacion'],
+      ['Agenda', 'bg-primario'],
+    ]
+
+    return (
+      <div className="relative min-h-[280px] overflow-hidden rounded-[26px] border border-borde bg-white p-5 text-texto-principal shadow-sm sm:min-h-[340px] sm:p-7">
+        <div className="absolute right-6 top-6 rounded-full bg-primario-claro px-4 py-2 text-xs font-black uppercase tracking-[0.16em] text-primario">
+          n8n
+        </div>
+
+        <div className="grid h-full items-center gap-5 sm:grid-cols-[0.8fr_1.2fr]">
+          <div>
+            <p className="font-card-title text-2xl font-black leading-tight text-texto-principal">Flujos conectados</p>
+            <p className="mt-3 max-w-[240px] text-sm font-semibold leading-6 text-texto-secundario">
+              Cada accion puede activar tareas automaticas.
+            </p>
+          </div>
+
+          <div className="relative grid gap-4">
+            <div className="absolute left-6 right-6 top-1/2 h-0.5 -translate-y-1/2 bg-borde" />
+            <div className="relative grid grid-cols-2 gap-4 sm:grid-cols-4">
+              {nodes.map(([label, color]) => (
+                <div key={label} className="flex flex-col items-center gap-2 rounded-2xl border border-borde bg-fondo px-3 py-4 shadow-sm">
+                  <span className={`flex h-12 w-12 items-center justify-center rounded-full ${color} text-sm font-black text-white`}>
+                    {label.slice(0, 2)}
+                  </span>
+                  <span className="text-xs font-black text-texto-principal">{label}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="relative rounded-2xl border border-primario-suave-hover bg-primario-claro px-4 py-3">
+              <p className="text-sm font-black text-primario-oscuro">Automatizacion activa</p>
+              <p className="mt-1 text-xs font-semibold text-texto-secundario">Confirmacion, aviso y seguimiento listos.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   return (
-    <span className="inline-flex rounded-full border border-borde bg-white px-4 py-2 text-[11px] font-black uppercase tracking-[0.18em] text-primario shadow-sm">
-      {children}
-    </span>
+    <div className="grid gap-4">
+      <div className="rounded-[24px] border border-borde bg-white p-5 text-texto-principal shadow-sm">
+        <p className="font-card-title text-xl font-black">{label}</p>
+        <div className="mt-5 grid grid-cols-3 gap-3">
+          {[1, 2, 3].map((item) => (
+            <span key={item} className="h-20 rounded-2xl bg-primario-claro" />
+          ))}
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -23,11 +201,8 @@ function ImagePlaceholder({
 }) {
   const accentClasses =
     accent === 'blue'
-      ? 'bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.28),transparent_34%),linear-gradient(160deg,#1E5FD4,#4A9DFF)] border-white/20'
-      : 'bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.75),transparent_34%),linear-gradient(160deg,#EEF2F7,#E3EAF3)] border-[#d8e1ee]'
-
-  const textClasses = accent === 'blue' ? 'text-white/82' : 'text-texto-secundario'
-  const panelClasses = accent === 'blue' ? 'bg-white/12 border-white/18' : 'bg-white/80 border-white'
+      ? 'bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.24),transparent_34%),linear-gradient(160deg,#07403C,#0F766E)] border-white/20'
+      : 'bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.75),transparent_34%),linear-gradient(160deg,#F6F3EE,#ECE7DE)] border-[#DDD6CA]'
 
   if (imageSrc) {
     return (
@@ -44,29 +219,8 @@ function ImagePlaceholder({
 
   return (
     <div className={`rounded-[26px] border p-3 shadow-[0_20px_48px_rgba(20,33,61,0.12)] sm:rounded-[34px] sm:p-5 sm:shadow-[0_28px_70px_rgba(20,33,61,0.14)] ${accentClasses}`}>
-      <div className={`rounded-[22px] border border-dashed p-4 sm:rounded-[28px] sm:p-7 ${panelClasses}`}>
-        <div className="flex min-h-[250px] flex-col justify-between rounded-[20px] bg-white/8 p-5 sm:min-h-[360px] sm:rounded-[24px] sm:p-8">
-          <div className="flex items-center justify-between gap-3">
-            <span className={`rounded-full border px-3 py-1 text-[10px] font-black uppercase tracking-[0.16em] sm:text-[11px] ${accent === 'blue' ? 'border-white/18 text-white/82' : 'border-borde text-texto-suave'}`}>
-              Imagen futura
-            </span>
-            <span className={`font-card-body text-xs sm:text-sm ${textClasses}`}>{label}</span>
-          </div>
-
-          <div className="grid gap-4">
-            <div className={`rounded-[22px] border p-4 sm:rounded-[24px] sm:p-5 ${panelClasses}`}>
-              <p className={`font-card-title text-2xl font-black ${accent === 'blue' ? 'text-white' : 'text-texto-principal'}`}>Espacio reservado para diseño</p>
-              <p className={`font-card-body mt-2 text-sm leading-6 sm:leading-7 ${textClasses}`}>
-                Este bloque queda listo para sumar una imagen, un mockup o una composicion visual creada por vos.
-              </p>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              {[1, 2, 3].map((item) => (
-                <div key={item} className={`h-16 rounded-[16px] border sm:h-24 sm:rounded-[18px] ${panelClasses}`} />
-              ))}
-            </div>
-          </div>
-        </div>
+      <div className={`rounded-[22px] border p-4 sm:rounded-[28px] sm:p-7 ${accent === 'blue' ? 'border-white/18 bg-white/8' : 'border-white bg-white/70'}`}>
+        <LandingVisual label={label} accent={accent} />
       </div>
     </div>
   )
@@ -126,17 +280,17 @@ function StaticChatbotShowcase() {
         </div>
 
         <div className="border-t border-borde px-4 py-3 sm:px-5 sm:py-4">
-          <div className="rounded-[22px] border-2 border-primario bg-white px-4 py-3 shadow-[0_8px_24px_rgba(21,112,255,0.08)]">
+          <div className="rounded-[22px] border-2 border-primario bg-white px-4 py-3 shadow-[0_8px_24px_rgba(15,118,110,0.12)]">
             <div className="flex items-center gap-3">
               <span className="font-card-body text-sm text-texto-secundario">Escribe un mensaje...</span>
-              <span className="ml-auto flex h-10 w-10 items-center justify-center rounded-full bg-[#56b6ff] text-white">
+              <span className="ml-auto flex h-10 w-10 items-center justify-center rounded-full bg-primario text-white">
                 <IconChatSend className="h-4 w-4" />
               </span>
             </div>
           </div>
         </div>
 
-        <div className="absolute -bottom-5 right-4 flex h-14 w-14 items-center justify-center rounded-full bg-primario text-white shadow-[0_18px_42px_rgba(21,112,255,0.28)]">
+        <div className="absolute -bottom-5 right-4 flex h-14 w-14 items-center justify-center rounded-full bg-primario text-white shadow-[0_18px_42px_rgba(15,118,110,0.28)]">
           <IconChatChevron className="h-5 w-5" />
         </div>
       </div>
@@ -146,19 +300,15 @@ function StaticChatbotShowcase() {
 
 function FeatureSplit({
   id,
-  eyebrow,
   title,
   description,
-  bullets,
   imageSide,
   imageLabel,
   background = 'white',
 }: {
   id: string
-  eyebrow: string
   title: string
   description: string
-  bullets: string[]
   imageSide: 'left' | 'right'
   imageLabel: string
   background?: 'white' | 'gray'
@@ -167,63 +317,22 @@ function FeatureSplit({
   const content = (
     <>
       <div>
-        <SectionEyebrow>{eyebrow}</SectionEyebrow>
-        <h2 className="font-hero mt-5 max-w-[760px] text-[1.95rem] font-extrabold leading-[1.08] text-texto-principal sm:mt-6 sm:text-[3rem] lg:text-[4rem]">
+        <h2 className="font-hero max-w-[760px] text-[1.95rem] font-extrabold leading-[1.08] text-texto-principal sm:text-[3rem] lg:text-[4rem]">
           {title}
         </h2>
-        <p className="font-card-body mt-4 max-w-xl text-base leading-7 text-texto-secundario sm:mt-5 sm:text-[18px] sm:leading-8">
+        <p className="font-card-body mt-7 max-w-xl text-base leading-7 text-texto-secundario sm:mt-8 sm:text-[18px] sm:leading-8">
           {description}
         </p>
-      </div>
-
-      <div className="mt-6 grid gap-3 sm:mt-8 sm:gap-4">
-        {bullets.map((bullet) => (
-          <div key={bullet} className="flex items-start gap-3 rounded-[18px] border border-borde bg-white px-4 py-3 shadow-sm sm:rounded-[20px] sm:py-4">
-            <span className="mt-0.5 flex h-7 w-7 items-center justify-center rounded-full bg-primario-claro text-primario">
-              <IconCheck className="h-4 w-4" />
-            </span>
-            <p className="font-card-body text-sm leading-6 text-texto-secundario sm:text-[15px] sm:leading-7">{bullet}</p>
-          </div>
-        ))}
       </div>
     </>
   )
 
   return (
     <section id={id} className={`scroll-mt-28 ${isGray ? 'bg-fondo' : 'bg-white'}`}>
-      <div className="mx-auto grid w-full max-w-[1380px] gap-8 px-5 py-12 sm:gap-10 sm:py-18 lg:grid-cols-[0.92fr_1.08fr] lg:px-8 lg:py-24">
+      <div className="mx-auto grid min-h-[calc(100svh-8rem)] w-full max-w-[1380px] items-center gap-8 px-5 py-10 sm:gap-10 sm:py-12 lg:min-h-[calc(100svh-6rem)] lg:grid-cols-[0.92fr_1.08fr] lg:px-8 lg:py-14">
         <div className={`${imageSide === 'left' ? 'lg:order-2' : 'lg:order-1'} order-1`}>{content}</div>
         <div className={`${imageSide === 'left' ? 'lg:order-1' : 'lg:order-2'} order-2`}>
           <ImagePlaceholder label={imageLabel} accent={isGray ? 'gray' : 'blue'} />
-        </div>
-      </div>
-    </section>
-  )
-}
-
-function CTASection({
-  title,
-  description,
-}: {
-  title: string
-  description: string
-}) {
-  return (
-    <section className="bg-white">
-      <div className="mx-auto w-full max-w-[1280px] px-5 py-10 lg:px-8 lg:py-14">
-        <div className="rounded-[36px] bg-[#123B6B] px-8 py-10 text-white shadow-[0_28px_70px_rgba(18,59,107,0.28)] lg:flex lg:items-center lg:justify-between lg:gap-10 lg:px-12">
-          <div className="max-w-3xl">
-            <h3 className="font-card-title text-[2rem] font-black tracking-[-0.04em]">{title}</h3>
-            <p className="font-card-body mt-3 text-[17px] leading-8 text-white/80">{description}</p>
-          </div>
-          <div className="mt-6 flex flex-wrap gap-3 lg:mt-0 lg:justify-end">
-            <Link to="/login" className="rounded-full border border-white/18 bg-white/10 px-6 py-3 text-sm font-black text-white transition-colors hover:bg-white/14">
-              Iniciar sesion
-            </Link>
-            <Link to="/landing?modal=registro" className="rounded-full bg-white px-6 py-3 text-sm font-black text-[#123B6B] transition-colors hover:bg-[#eef5ff]">
-              Registrarse gratis
-            </Link>
-          </div>
         </div>
       </div>
     </section>
@@ -248,17 +357,17 @@ function ToolCard({
   const image = renderVisual ?? <ImagePlaceholder label={title} accent="gray" imageSrc={imageSrc} />
   const text = (
     <div>
-      <h3 className="font-hero text-[2rem] font-extrabold leading-[1.08] text-texto-principal sm:text-[2.5rem] lg:text-[3.35rem]">
+      <h3 className="font-hero max-w-[760px] text-[1.95rem] font-extrabold leading-[1.08] text-texto-principal sm:text-[3rem] sm:leading-[1.05] lg:text-[4rem]">
         {title}
       </h3>
-      <p className="font-card-body mt-4 max-w-xl text-base leading-7 text-texto-secundario sm:mt-5 sm:text-[18px] sm:leading-8">
+      <p className="font-card-body mt-7 max-w-xl text-base leading-7 text-texto-secundario sm:mt-8 sm:text-[17px] sm:leading-8">
         {description}
       </p>
     </div>
   )
 
   return (
-    <div id={id} className="scroll-mt-28 grid gap-8 sm:gap-10 lg:grid-cols-[0.95fr_1.05fr]">
+    <div id={id} className="scroll-mt-28 grid min-h-[calc(100svh-8rem)] items-center gap-8 py-10 sm:gap-10 sm:py-12 lg:min-h-[calc(100svh-6rem)] lg:grid-cols-[0.95fr_1.05fr] lg:py-14">
       <div className={`${imageSide === 'left' ? 'lg:order-2' : 'lg:order-1'} order-1`}>{text}</div>
       <div className={`${imageSide === 'left' ? 'lg:order-1' : 'lg:order-2'} order-2`}>{image}</div>
     </div>
@@ -343,20 +452,14 @@ export default function LandingPage() {
 
   return (
     <main className="bg-white text-texto-principal">
-      <section className="overflow-hidden bg-[radial-gradient(circle_at_top_left,rgba(255,255,255,0.18),transparent_26%),linear-gradient(135deg,#173B70_0%,#176BFF_62%,#4A9DFF_100%)] text-white">
-        <div className="mx-auto grid w-full max-w-[1380px] gap-10 px-5 py-12 sm:py-18 lg:grid-cols-[0.9fr_1.1fr] lg:px-8 lg:py-22">
+      <section className="flex min-h-[calc(100svh-8rem)] overflow-hidden bg-[radial-gradient(circle_at_top_left,rgba(255,255,255,0.18),transparent_26%),linear-gradient(135deg,#17201C_0%,#0F766E_66%,#C47A3B_100%)] text-white lg:min-h-[calc(100svh-6rem)]">
+        <div className="mx-auto grid w-full max-w-[1380px] items-center gap-8 px-5 py-8 sm:py-10 lg:grid-cols-[0.9fr_1.1fr] lg:px-8 lg:py-10">
           <div className="flex flex-col justify-center">
-            <span className="inline-flex w-fit rounded-full border border-white/20 bg-white/8 px-4 py-2 text-[11px] font-black uppercase tracking-[0.18em] backdrop-blur-md">
-              Agendify
-            </span>
-            <h1 className="font-hero mt-6 max-w-[620px] text-[2.15rem] font-extrabold leading-[1.08] text-white sm:mt-7 sm:text-[4.4rem] sm:leading-[1.04] lg:text-[5.4rem]">
-              Organiza reservas y agendas con una experiencia simple.
+            <h1 className="font-hero max-w-[720px] text-[clamp(2.1rem,5vw,4.05rem)] font-extrabold leading-[1.04] !text-white lg:text-[clamp(3rem,4.6vw,4.35rem)]">
+              Gestioná y reservá de manera más simple.
             </h1>
-            <p className="font-card-body mt-4 max-w-xl text-base leading-7 text-white/82 sm:mt-6 sm:text-[18px] sm:leading-8">
-              Agendify te ayuda a reservar turnos, gestionar disponibilidad, sumar asistentes y mantener la comunicacion ordenada con cada cliente.
-            </p>
-            <div className="mt-7 flex flex-wrap gap-3 sm:mt-9">
-              <button onClick={abrirModal} className="rounded-full bg-white px-6 py-3 text-sm font-black text-primario transition-colors hover:bg-[#eef5ff]">
+            <div className="mt-6 flex flex-wrap gap-3 sm:mt-7">
+              <button onClick={abrirModal} className="rounded-full bg-white px-6 py-3 text-sm font-black text-primario-oscuro transition-colors hover:bg-primario-claro">
                 Comenzar gratis
               </button>
               <a href="#reservas-turnos" className="rounded-full border border-white/20 px-6 py-3 text-sm font-black text-white transition-colors hover:bg-white/10">
@@ -371,14 +474,8 @@ export default function LandingPage() {
 
       <FeatureSplit
         id="reservas-turnos"
-        eyebrow="Producto"
         title="Reserva tu proximo turno"
         description="Desde Agendify los clientes pueden encontrar rapidamente a sus profesionales, revisar horarios disponibles y resolver su reserva en pocos pasos."
-        bullets={[
-          'Encuentra profesionales desde un entorno claro y ordenado.',
-          'Consulta disponibilidad sin tener que escribir mensajes manuales.',
-          'Confirma un turno desde una experiencia pensada para convertir mejor.',
-        ]}
         imageSide="right"
         imageLabel="Reserva de turnos"
         background="white"
@@ -386,14 +483,8 @@ export default function LandingPage() {
 
       <FeatureSplit
         id="gestion-agenda"
-        eyebrow="Producto"
         title="Atiende a tu proximo cliente"
         description="La agenda del profesional se vuelve mas clara y controlable. Puedes organizar turnos, visualizar tu disponibilidad y tener una operacion diaria mucho mas prolija."
-        bullets={[
-          'Configura horarios y bloques de disponibilidad por agenda.',
-          'Visualiza los proximos turnos y administra cambios con mas contexto.',
-          'Mantiene un flujo ordenado para atender mejor a cada cliente.',
-        ]}
         imageSide="left"
         imageLabel="Gestion de agenda"
         background="gray"
@@ -401,60 +492,48 @@ export default function LandingPage() {
 
       <FeatureSplit
         id="asociacion-asistente"
-        eyebrow="Producto"
         title="Delega la gestion de turnos a un asistente"
         description="Si necesitas ayuda operativa, Agendify te permite asociar a un asistente para que gestione turnos y acompañe el trabajo diario sin perder control."
-        bullets={[
-          'Asocia una persona de confianza para ayudarte con la operacion.',
-          'Centraliza cambios, seguimiento y coordinacion desde el mismo sistema.',
-          'Mantiene separados los roles para trabajar mejor en equipo.',
-        ]}
         imageSide="right"
         imageLabel="Asociacion de asistente"
         background="white"
       />
 
-      <CTASection
-        title="Empieza con tu cuenta y adapta el flujo a tu forma de trabajar"
-        description="Tanto si reservas como si administras agendas, puedes ingresar o registrarte en cualquier momento sin salir del recorrido de la landing."
-      />
-
       <section className="bg-fondo">
-        <div className="mx-auto w-full max-w-[1380px] px-5 py-12 sm:py-18 lg:px-8 lg:py-24">
-          <div className="max-w-3xl">
-            <SectionEyebrow>Herramientas integradas</SectionEyebrow>
-            <h2 className="font-hero mt-5 max-w-[920px] text-[1.95rem] font-extrabold leading-[1.08] text-texto-principal sm:mt-6 sm:text-[3rem] sm:leading-[1.05] lg:text-[4rem]">
-              Complementa la experiencia con herramientas pensadas para acompanar el uso diario.
-            </h2>
-          </div>
-
-          <div className="mt-10 grid gap-12 sm:mt-14 sm:gap-18">
+        <div className="mx-auto w-full max-w-[1380px] px-5 lg:px-8">
+          <div className="grid">
             <ToolCard
               id="notificaciones"
               title="Notificaciones"
-              description="Agendify puede enviar recordatorios, avisos y confirmaciones para que cada turno tenga mejor seguimiento y menos friccion operativa."
+              description="Recordatorios y confirmaciones para reducir ausencias y mantener a cada cliente informado."
               imageSide="right"
             />
 
             <ToolCard
               id="chatbot-agendify"
               title="Chatbot Agendify"
-              description="El chatbot ayuda a entender funcionalidades, resolver dudas frecuentes y orientar el uso general de la plataforma desde una conversacion clara."
+              description="Ayuda rapida para resolver dudas y orientar a cada usuario dentro de la plataforma."
               imageSide="left"
               renderVisual={<StaticChatbotShowcase />}
+            />
+
+            <ToolCard
+              id="automatizaciones-ia"
+              title="Automatizaciones con IA"
+              description="Automatizá flujos de trabajo para potenciar tu negocio."
+              imageSide="right"
             />
           </div>
         </div>
       </section>
 
       <section id="soluciones" className="scroll-mt-28 bg-white">
-        <div className="mx-auto w-full max-w-[1380px] px-5 py-12 sm:py-18 lg:px-8 lg:py-24">
+        <div className="mx-auto flex min-h-[calc(100svh-8rem)] w-full max-w-[1380px] flex-col justify-center px-5 py-10 sm:py-12 lg:min-h-[calc(100svh-6rem)] lg:px-8 lg:py-14">
           <div className="max-w-3xl">
-            <SectionEyebrow>Soluciones</SectionEyebrow>
-            <h2 className="font-hero mt-5 max-w-[920px] text-[1.95rem] font-extrabold leading-[1.08] text-texto-principal sm:mt-6 sm:text-[3rem] sm:leading-[1.05] lg:text-[4rem]">
+            <h2 className="font-hero max-w-[920px] text-[1.95rem] font-extrabold leading-[1.08] text-texto-principal sm:text-[3rem] sm:leading-[1.05] lg:text-[4rem]">
               Elige el rol que mejor se adapta a tu forma de usar Agendify.
             </h2>
-            <p className="font-card-body mt-4 max-w-2xl text-base leading-7 text-texto-secundario sm:mt-5 sm:text-[18px] sm:leading-8">
+            <p className="font-card-body mt-7 max-w-2xl text-base leading-7 text-texto-secundario sm:mt-8 sm:text-[18px] sm:leading-8">
               Cada perfil tiene ventajas distintas. La idea es que la landing lo muestre de forma simple, comparativa y clara.
             </p>
           </div>

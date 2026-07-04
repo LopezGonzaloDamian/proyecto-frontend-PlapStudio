@@ -42,6 +42,7 @@ const navItems: ItemNavCliente[] = [
   { label: 'Mi Perfil', seccion: 'perfil' },
 ]
 const navMobileOculto = new Set<SeccionCliente | 'dashboard'>(['perfil'])
+const OPERATIVE_REFRESH_MS = 30000
 
 const formatPrecio = (precio: number) =>
   `$ ${new Intl.NumberFormat('es-PY', { maximumFractionDigits: 0 }).format(precio)}`
@@ -396,11 +397,12 @@ export default function ClienteDashboard() {
     if (!usuario?.perfilClienteId) return
 
     const refrescarDatosOperativos = () => {
+      if (document.visibilityState !== 'visible') return
       void getTurnosCliente(usuario.perfilClienteId!).then(setTurnos).catch(() => undefined)
       void getNotificaciones(usuario.id).then(setNotificaciones).catch(() => undefined)
     }
 
-    const intervalo = window.setInterval(refrescarDatosOperativos, 1500)
+    const intervalo = window.setInterval(refrescarDatosOperativos, OPERATIVE_REFRESH_MS)
     return () => window.clearInterval(intervalo)
   }, [usuario])
 
@@ -420,6 +422,9 @@ export default function ClienteDashboard() {
   useEffect(() => {
     if (!idProfesional) return
     if (seccionActual !== 'profesional' && seccionActual !== 'reservar') return
+    setMostrarCheckout(false)
+    setTurnoConfirmado(null)
+    setObservaciones('')
     void getProfesional(Number(idProfesional))
       .then((p) => {
         setProfesionalDetalle(p)
